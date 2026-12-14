@@ -1,0 +1,36 @@
+name: Build iOS IPA (Unsigned for SideStore / AltStore)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build iOS Release (No Codesign)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package Unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -r build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -r -9 Miraveroplay-iOS.ipa Payload
+
+      - name: Upload Miraveroplay-iOS.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Miraveroplay-iOS-IPA
+          path: Miraveroplay-iOS.ipa

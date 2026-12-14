@@ -1,0 +1,805 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../../data/services/audio_player_service.dart';
+import '../../../../data/services/download_integration_service.dart';
+import '../../../../data/services/library_storage_service.dart';
+import '../../../../data/services/local_music_service.dart';
+import '../../../../data/services/lyrics_service.dart';
+import '../../../../data/services/online_music_service.dart';
+import '../../../../domain/models/playlist.dart';
+import '../../../../domain/models/track.dart';
+import '../../../core/theme/cyber_theme.dart';
+
+enum PlayerRepeatMode { off, all, one }
+
+class MusicViewModel extends ChangeNotifier {
+  MusicViewModel({
+    required this._localService,
+    required this._onlineService,
+    required this._audioService,
+    required this._libraryService,
+    required this._lyricsService,
+    required this._downloadService,
+  });
+
+  static const _modePrefKey = 'neon_pulse_mode';
+  static const _themePrefKey = 'miraveroplay_theme_v3';
+  static const _playerStylePrefKey = 'neon_pulse_player_style';
+  static const _pauseBtKey = 'neon_pulse_pause_bt';
+  static const _audioQualityKey = 'neon_pulse_audio_quality';
+  static const _audioOutputKey = 'neon_pulse_audio_output';
+  static const _downloadServerKey = 'miraveroplay_download_server_url';
+
+  final LocalMusicService _localService;
+  final OnlineMusicService _onlineService;
+  final AudioPlayerService _audioService;
+  final LibraryStorageService _libraryService;
+  final LyricsService _lyricsService;
+  final DownloadIntegrationService _downloadService;
+
+  int _navIndex = 0;
+  int get navIndex => _navIndex;
+
+  AppThemePreset _themePreset = AppThemePreset.miraveroplay;
+  AppThemePreset get themePreset => _themePreset;
+
+  PlayerVisualStyle _playerStyle = PlayerVisualStyle.neonCard;
+  PlayerVisualStyle get playerStyle => _playerStyle;
+
+  bool _pauseOnBluetoothDisconnect = true;
+  bool get pauseOnBluetoothDisconnect => _pauseOnBluetoothDisconnect;
+
+  String _audioQuality = 'Alta (256 kbps)';
+  String get audioQuality => _audioQuality;
+
+  String _selectedAudioOutput = 'Este dispositivo';
+  String get selectedAudioOutput => _selectedAudioOutput;
+
+  double _volume = 1.0;
+  double get volume => _volume;
+
+  String _downloadServerUrl = DownloadIntegrationService.defaultServerUrl;
+  String get downloadServerUrl => _downloadServerUrl;
+
+  final Set<String> _downloadingTrackIds = {};
+  bool isDownloading(String trackId) => _downloadingTrackIds.contains(trackId);
+
+  bool isDownloadedOffline(Track track) {
+    if (track.isOffline) return true;
+    return _offlineTracks.any(
+      (t) =>
+          (track.youtubeId != null && t.youtubeId == track.youtubeId) ||
+          t.title.toLowerCase() == track.title.toLowerCase(),
+    );
+  }
+
+  PlaybackMode _mode = PlaybackMode.offline;
+  PlaybackMode get mode => _mode;
+
+  OnlineProvider _onlineProvider = OnlineProvider.youtube;
+  OnlineProvider get onlineProvider => _onlineProvider;
+
+  List<Track> _offlineTracks = [];
+  List<Track> get offlineTracks => List.unmodifiable(_offlineTracks);
+
+  String _offlineFilter = '';
+  String get offlineFilter => _offlineFilter;
+
+  List<Track> get filteredOfflineTracks {
+    if (_offlineFilter.trim().isEmpty) return offlineTracks;
+    final q = _offlineFilter.toLowerCase();
+    return _offlineTracks
+        .where(
+          (t) =>
+              t.title.toLowerCase().contains(q) ||
+              t.artist.toLowerCase().contains(q),
+        )
+        .toList();
+  }
+
+  List<Track> _onlineResults = [];
+  List<Track> get onlineResults => List.unmodifiable(_onlineResults);
+
+  List<MusicPlaylist> _playlists = [];
+  List<MusicPlaylist> get playlists => List.unmodifiable(_playlists);
+
+  List<Track> _listenLaterTracks = [];
+  List<Track> get listenLaterTracks => List.unmodifiable(_listenLaterTracks);
+
+  List<Track> _favoriteTracks = [];
+  List<Track> get favoriteTracks => List.unmodifiable(_favoriteTracks);
+
+  List<Track> _recentTracks = [];
+  List<Track> get recentTracks => List.unmodifiable(_recentTracks);
+
+  List<Track> _queue = [];
+  List<Track> get queue => List.unmodifiable(_queue);
+
+  Track? _currentTrack;
+  Track? get currentTrack => _currentTrack;
+
+  bool _isPlaying = false;
+  bool get isPlaying => _isPlaying;
+
+  bool _isLoadingTrack = false;
+  bool get isLoadingTrack => _isLoadingTrack;
+
+  bool _isSearching = false;
+  bool get isSearching => _isSearching;
+
+  bool _isImporting = false;
+  bool get isImporting => _isImporting;
+
+  bool _isShuffle = false;
+  bool get isShuffle => _isShuffle;
+
+  PlayerRepeatMode _repeatMode = PlayerRepeatMode.off;
+  PlayerRepeatMode get repeatMode => _repeatMode;
+
+  double _playbackSpeed = 1.0;
+  double get playbackSpeed => _playbackSpeed;
+
+  Duration _position = Duration.zero;
+  Duration get position => _position;
+
+  Duration _duration = Duration.zero;
+  Duration get duration => _duration;
+
+  Duration? _sleepTimerRemaining;
+  Duration? get sleepTimerRemaining => _sleepTimerRemaining;
+  Timer? _sleepTimer;
+
+  String? _currentLyrics;
+  String? get currentLyrics => _currentLyrics;
+  bool _isLoadingLyrics = false;
+  bool get isLoadingLyrics => _isLoadingLyrics;
+
+  String? _errorMessage;
+  String? get errorMessage => _errorMessage;
+
+  String? _statusMessage;
+  String? get statusMessage => _statusMessage;
+
+  final List<StreamSubscription<dynamic>> _subscriptions = [];
+
+  bool isFavorite(String trackId) =>
+      _favoriteTracks.any((t) => t.id == trackId);
+
+  bool isSavedForLater(String trackId) =>
+      _listenLaterTracks.any((t) => t.id == trackId);
+
+  Future<void> init() async {
+    await _audioService.init(
+      onBecomingNoisy: () {
+        if (_pauseOnBluetoothDisconnect && _isPlaying) {
+          _audioService.pause();
+          _statusMessage = 'Bluetooth desconectado — reprodução pausada.';
+          notifyListeners();
+        }
+      },
+    );
+
+    final prefs = await SharedPreferences.getInstance();
+    final savedMode = prefs.getString(_modePrefKey);
+    if (savedMode == PlaybackMode.online.name) {
+      _mode = PlaybackMode.online;
+    }
+
+    final savedTheme = prefs.getString(_themePrefKey);
+    if (savedTheme != null) {
+      _themePreset = AppThemePreset.values.firstWhere(
+        (e) => e.name == savedTheme,
+        orElse: () => AppThemePreset.miraveroplay,
+      );
+    }
+
+    final savedStyle = prefs.getString(_playerStylePrefKey);
+    if (savedStyle != null) {
+      _playerStyle = PlayerVisualStyle.values.firstWhere(
+        (e) => e.name == savedStyle,
+        orElse: () => PlayerVisualStyle.neonCard,
+      );
+    }
+
+    _pauseOnBluetoothDisconnect = prefs.getBool(_pauseBtKey) ?? true;
+    _audioQuality = prefs.getString(_audioQualityKey) ?? 'Alta (256 kbps)';
+    _selectedAudioOutput =
+        prefs.getString(_audioOutputKey) ?? 'Este dispositivo';
+    _downloadServerUrl = prefs.getString(_downloadServerKey) ??
+        DownloadIntegrationService.defaultServerUrl;
+
+    _offlineTracks = await _localService.loadSavedTracks();
+    _playlists = await _libraryService.loadPlaylists();
+    _listenLaterTracks = await _libraryService.loadListenLater();
+    _favoriteTracks = await _libraryService.loadFavorites();
+    _recentTracks = await _libraryService.loadRecent();
+
+    // Na Web, arquivos locais importados ficam só na memória da sessão:
+    // remove entradas locais antigas sem bytes para evitar erro ao clicar após F5.
+    if (kIsWeb) {
+      _recentTracks =
+          _recentTracks.where((t) => !t.isOffline || t.webBytes != null).toList();
+      _favoriteTracks = _favoriteTracks
+          .where((t) => !t.isOffline || t.webBytes != null)
+          .toList();
+      _listenLaterTracks = _listenLaterTracks
+          .where((t) => !t.isOffline || t.webBytes != null)
+          .toList();
+      _playlists = _playlists
+          .map(
+            (p) => p.copyWith(
+              tracks: p.tracks
+                  .where((t) => !t.isOffline || t.webBytes != null)
+                  .toList(),
+            ),
+          )
+          .toList();
+    }
+
+    _subscriptions.add(
+      _audioService.positionStream.listen((pos) {
+        _position = pos;
+        notifyListeners();
+      }),
+    );
+
+    _subscriptions.add(
+      _audioService.durationStream.listen((dur) {
+        if (dur != null) {
+          _duration = dur;
+          notifyListeners();
+        }
+      }),
+    );
+
+    _subscriptions.add(
+      _audioService.playingStream.listen((playing) {
+        _isPlaying = playing;
+        notifyListeners();
+      }),
+    );
+
+    _subscriptions.add(
+      _audioService.playerStateStream.listen((state) {
+        if (state.processingState == ProcessingState.completed) {
+          _handleTrackCompleted();
+        }
+      }),
+    );
+
+    notifyListeners();
+  }
+
+  void setNavIndex(int index) {
+    if (_navIndex == index) return;
+    _navIndex = index;
+    notifyListeners();
+  }
+
+  Future<void> setThemePreset(AppThemePreset preset) async {
+    if (_themePreset == preset) return;
+    _themePreset = preset;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_themePrefKey, preset.name);
+  }
+
+  Future<void> setPlayerStyle(PlayerVisualStyle style) async {
+    if (_playerStyle == style) return;
+    _playerStyle = style;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_playerStylePrefKey, style.name);
+  }
+
+  Future<void> setPauseOnBluetoothDisconnect(bool enabled) async {
+    _pauseOnBluetoothDisconnect = enabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_pauseBtKey, enabled);
+  }
+
+  Future<void> setAudioQuality(String quality) async {
+    _audioQuality = quality;
+    _statusMessage = 'Qualidade de áudio: $quality';
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_audioQualityKey, quality);
+  }
+
+  Future<void> selectAudioOutput(String deviceName) async {
+    _selectedAudioOutput = deviceName;
+    _statusMessage = 'Saída de áudio: $deviceName';
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_audioOutputKey, deviceName);
+  }
+
+  Future<void> setVolume(double value) async {
+    _volume = value.clamp(0.0, 1.0);
+    await _audioService.setVolume(_volume);
+    notifyListeners();
+  }
+
+  Future<void> clearRecentHistory() async {
+    _recentTracks = [];
+    await _libraryService.saveRecent([]);
+    _statusMessage = 'Histórico recente limpo!';
+    notifyListeners();
+  }
+
+  Future<void> setDownloadServerUrl(String url) async {
+    final clean = url.trim().isEmpty
+        ? DownloadIntegrationService.defaultServerUrl
+        : url.trim();
+    _downloadServerUrl = clean;
+    _statusMessage = 'Servidor de download salvo: $clean';
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_downloadServerKey, clean);
+  }
+
+  Future<bool> testDownloadServerConnection() async {
+    final ok = await _downloadService.testConnection(_downloadServerUrl);
+    if (ok) {
+      _statusMessage = 'Servidor site-baixar-musica conectado com sucesso!';
+    } else {
+      _errorMessage =
+          'Não foi possível conectar em $_downloadServerUrl. Verifique se o site-baixar-musica (iniciar.bat) está rodando.';
+    }
+    notifyListeners();
+    return ok;
+  }
+
+  Future<void> downloadTrackToOffline(Track track) async {
+    if (track.isOffline || isDownloadedOffline(track)) {
+      _statusMessage = '"${track.title}" já está salva na sua biblioteca Offline!';
+      notifyListeners();
+      return;
+    }
+    if (_downloadingTrackIds.contains(track.id)) return;
+
+    _downloadingTrackIds.add(track.id);
+    _errorMessage = null;
+    _statusMessage = 'Baixando "${track.title}" (MP3 + capa + letra)...';
+    notifyListeners();
+
+    try {
+      final offlineTrack =
+          await _downloadService.downloadAudioWithCoverAndLyrics(
+        sourceTrack: track,
+        serverUrl: _downloadServerUrl,
+      );
+
+      _offlineTracks = [offlineTrack, ..._offlineTracks];
+      await _localService.saveTracks(_offlineTracks);
+
+      final hasLyrics = offlineTrack.embeddedLyrics != null &&
+          offlineTrack.embeddedLyrics!.isNotEmpty;
+      _statusMessage = hasLyrics
+          ? '"${track.title}" salva no Offline (MP3 + capa + letra)!'
+          : '"${track.title}" salva no Offline (MP3 + capa)!';
+    } catch (e) {
+      _errorMessage =
+          'Erro ao baixar "${track.title}": $e\n(Verifique se o servidor site-baixar-musica está rodando em $_downloadServerUrl)';
+    } finally {
+      _downloadingTrackIds.remove(track.id);
+      notifyListeners();
+    }
+  }
+
+  Future<void> setMode(PlaybackMode newMode) async {
+    if (_mode == newMode) return;
+    _mode = newMode;
+    _errorMessage = null;
+    notifyListeners();
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_modePrefKey, newMode.name);
+  }
+
+  void setOnlineProvider(OnlineProvider provider) {
+    if (_onlineProvider == provider) return;
+    _onlineProvider = provider;
+    _errorMessage = null;
+    notifyListeners();
+  }
+
+  void setOfflineFilter(String query) {
+    _offlineFilter = query;
+    notifyListeners();
+  }
+
+  void clearMessages() {
+    _errorMessage = null;
+    _statusMessage = null;
+    notifyListeners();
+  }
+
+  // ---------- OFFLINE ----------
+
+  Future<void> importOfflineMusic() async {
+    _isImporting = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final imported = await _localService.pickAndImportAudioFiles();
+      if (imported.isNotEmpty) {
+        _offlineTracks = [...imported, ..._offlineTracks];
+        await _localService.saveTracks(_offlineTracks);
+        _statusMessage =
+            '${imported.length} ${imported.length == 1 ? "música importada" : "músicas importadas"} para o modo Offline!';
+      }
+    } catch (e) {
+      _errorMessage = 'Erro ao importar músicas: $e';
+    } finally {
+      _isImporting = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> removeOfflineTrack(Track track) async {
+    await _localService.deleteLocalTrack(track);
+    _offlineTracks = _offlineTracks.where((t) => t.id != track.id).toList();
+    await _localService.saveTracks(_offlineTracks);
+
+    if (_currentTrack?.id == track.id) {
+      await _audioService.stop();
+      _currentTrack = null;
+      _position = Duration.zero;
+      _duration = Duration.zero;
+    }
+
+    notifyListeners();
+  }
+
+  // ---------- ONLINE ----------
+
+  Future<void> searchOnline(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return;
+
+    _isSearching = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      if (_onlineProvider == OnlineProvider.youtube) {
+        _onlineResults = await _onlineService.searchYouTube(trimmed);
+      } else {
+        _onlineResults = await _onlineService.searchSpotifyStyle(trimmed);
+      }
+
+      if (_onlineResults.isEmpty) {
+        _errorMessage = 'Nenhuma música encontrada para "$trimmed".';
+      }
+    } catch (e) {
+      _errorMessage = 'Falha na busca online: $e';
+    } finally {
+      _isSearching = false;
+      notifyListeners();
+    }
+  }
+
+  // ---------- PLAYLISTS & OUVIR DEPOIS & FAVORITOS ----------
+
+  Future<void> createPlaylist(String name, int accentHex) async {
+    final clean = name.trim();
+    if (clean.isEmpty) return;
+
+    final playlist = MusicPlaylist(
+      id: 'pl_${DateTime.now().microsecondsSinceEpoch}',
+      name: clean,
+      tracks: const [],
+      accentHex: accentHex,
+      createdAt: DateTime.now(),
+    );
+
+    _playlists = [playlist, ..._playlists];
+    await _libraryService.savePlaylists(_playlists);
+    _statusMessage = 'Playlist "$clean" criada!';
+    notifyListeners();
+  }
+
+  Future<void> deletePlaylist(String playlistId) async {
+    _playlists = _playlists.where((p) => p.id != playlistId).toList();
+    await _libraryService.savePlaylists(_playlists);
+    _statusMessage = 'Playlist removida.';
+    notifyListeners();
+  }
+
+  Future<void> addTrackToPlaylist(String playlistId, Track track) async {
+    final idx = _playlists.indexWhere((p) => p.id == playlistId);
+    if (idx == -1) return;
+
+    final playlist = _playlists[idx];
+    if (playlist.tracks.any((t) => t.id == track.id)) {
+      _statusMessage = 'Essa música já está em "${playlist.name}".';
+      notifyListeners();
+      return;
+    }
+
+    final updated = playlist.copyWith(tracks: [...playlist.tracks, track]);
+    _playlists = List<MusicPlaylist>.from(_playlists)..[idx] = updated;
+    await _libraryService.savePlaylists(_playlists);
+    _statusMessage = 'Adicionada à playlist "${playlist.name}"!';
+    notifyListeners();
+  }
+
+  Future<void> removeTrackFromPlaylist(String playlistId, String trackId) async {
+    final idx = _playlists.indexWhere((p) => p.id == playlistId);
+    if (idx == -1) return;
+
+    final playlist = _playlists[idx];
+    final updated = playlist.copyWith(
+      tracks: playlist.tracks.where((t) => t.id != trackId).toList(),
+    );
+    _playlists = List<MusicPlaylist>.from(_playlists)..[idx] = updated;
+    await _libraryService.savePlaylists(_playlists);
+    notifyListeners();
+  }
+
+  Future<void> toggleListenLater(Track track) async {
+    final exists = isSavedForLater(track.id);
+    if (exists) {
+      _listenLaterTracks =
+          _listenLaterTracks.where((t) => t.id != track.id).toList();
+      _statusMessage = 'Removida de "Ouvir Depois".';
+    } else {
+      _listenLaterTracks = [track, ..._listenLaterTracks];
+      _statusMessage = 'Salva em "Ouvir Depois"!';
+    }
+    await _libraryService.saveListenLater(_listenLaterTracks);
+    notifyListeners();
+  }
+
+  Future<void> toggleFavorite(Track track) async {
+    final exists = isFavorite(track.id);
+    if (exists) {
+      _favoriteTracks =
+          _favoriteTracks.where((t) => t.id != track.id).toList();
+      _statusMessage = 'Removida das Favoritas.';
+    } else {
+      _favoriteTracks = [
+        track.copyWith(isFavorite: true),
+        ..._favoriteTracks,
+      ];
+      _statusMessage = 'Adicionada às Favoritas!';
+    }
+    await _libraryService.saveFavorites(_favoriteTracks);
+    notifyListeners();
+  }
+
+  // ---------- FILA & REPRODUÇÃO ----------
+
+  void addToQueue(Track track) {
+    if (_queue.any((t) => t.id == track.id)) {
+      _statusMessage = 'Já está na fila de reprodução.';
+    } else {
+      _queue = [..._queue, track];
+      _statusMessage = '"${track.title}" adicionada à fila!';
+    }
+    notifyListeners();
+  }
+
+  void playNextInQueue(Track track) {
+    final updated = _queue.where((t) => t.id != track.id).toList();
+    if (_currentTrack == null) {
+      updated.insert(0, track);
+    } else {
+      final currentIdx = updated.indexWhere((t) => t.id == _currentTrack!.id);
+      updated.insert(currentIdx == -1 ? 0 : currentIdx + 1, track);
+    }
+    _queue = updated;
+    _statusMessage = '"${track.title}" vai tocar a seguir!';
+    notifyListeners();
+  }
+
+  void removeFromQueue(String trackId) {
+    if (_currentTrack?.id == trackId) return;
+    _queue = _queue.where((t) => t.id != trackId).toList();
+    notifyListeners();
+  }
+
+  Future<void> playTrack(Track track, {List<Track>? contextQueue}) async {
+    if (_mode == PlaybackMode.offline && !track.isOffline) {
+      _errorMessage =
+          'Você está no Modo Offline. Alterne para ONLINE no topo para ouvir esta faixa em streaming.';
+      notifyListeners();
+      return;
+    }
+
+    if (contextQueue != null && contextQueue.isNotEmpty) {
+      _queue = List<Track>.from(contextQueue);
+    } else if (!_queue.any((t) => t.id == track.id)) {
+      _queue = [track];
+    }
+
+    _currentTrack = track;
+    _position = Duration.zero;
+    _duration = track.duration;
+    _isLoadingTrack = true;
+    _currentLyrics = null;
+    _errorMessage = null;
+    notifyListeners();
+
+    await _recordRecent(track);
+
+    try {
+      if (track.isOffline) {
+        await _audioService.playLocalTrack(track);
+      } else {
+        final streamUri = await _onlineService.getAudioStreamUrl(track);
+        await _audioService.playStreamUri(streamUri);
+      }
+      if (_playbackSpeed != 1.0) {
+        await _audioService.setSpeed(_playbackSpeed);
+      }
+    } catch (e) {
+      _errorMessage = 'Não foi possível reproduzir "${track.title}": $e';
+    } finally {
+      _isLoadingTrack = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _recordRecent(Track track) async {
+    final without = _recentTracks.where((t) => t.id != track.id).toList();
+    _recentTracks = [track, ...without].take(20).toList();
+    await _libraryService.saveRecent(_recentTracks);
+  }
+
+  Future<void> togglePlayPause() async {
+    if (_currentTrack == null) return;
+    if (_isPlaying) {
+      await _audioService.pause();
+    } else {
+      await _audioService.resume();
+    }
+  }
+
+  Future<void> seek(Duration position) => _audioService.seek(position);
+
+  Future<void> setPlaybackSpeed(double speed) async {
+    _playbackSpeed = speed;
+    await _audioService.setSpeed(speed);
+    _statusMessage = 'Velocidade ajustada para ${speed}x';
+    notifyListeners();
+  }
+
+  void toggleShuffle() {
+    _isShuffle = !_isShuffle;
+    notifyListeners();
+  }
+
+  void cycleRepeatMode() {
+    _repeatMode = switch (_repeatMode) {
+      PlayerRepeatMode.off => PlayerRepeatMode.all,
+      PlayerRepeatMode.all => PlayerRepeatMode.one,
+      PlayerRepeatMode.one => PlayerRepeatMode.off,
+    };
+    notifyListeners();
+  }
+
+  void setSleepTimer(Duration? duration) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepTimerRemaining = duration;
+
+    if (duration == null) {
+      _statusMessage = 'Sleep Timer desativado.';
+      notifyListeners();
+      return;
+    }
+
+    _statusMessage = 'Sleep Timer ativado: ${duration.inMinutes} min.';
+    _sleepTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (_sleepTimerRemaining == null) {
+        timer.cancel();
+        return;
+      }
+      final next = _sleepTimerRemaining! - const Duration(seconds: 1);
+      if (next <= Duration.zero) {
+        timer.cancel();
+        _sleepTimer = null;
+        _sleepTimerRemaining = null;
+        _audioService.pause();
+        _statusMessage = 'Sleep Timer finalizado — música pausada.';
+      } else {
+        _sleepTimerRemaining = next;
+      }
+      notifyListeners();
+    });
+    notifyListeners();
+  }
+
+  Future<void> loadLyricsForCurrentTrack() async {
+    final track = _currentTrack;
+    if (track == null || _isLoadingLyrics) return;
+
+    if (track.embeddedLyrics != null && track.embeddedLyrics!.isNotEmpty) {
+      _currentLyrics = track.embeddedLyrics;
+      notifyListeners();
+      return;
+    }
+
+    _isLoadingLyrics = true;
+    notifyListeners();
+
+    try {
+      final result = await _lyricsService.fetchLyrics(
+        title: track.title,
+        artist: track.artist,
+      );
+      _currentLyrics =
+          result ?? 'Letra não encontrada para "${track.title}".';
+    } finally {
+      _isLoadingLyrics = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> playNext() async {
+    if (_queue.isEmpty || _currentTrack == null) return;
+
+    if (_isShuffle && _queue.length > 1) {
+      final random = Random();
+      Track nextTrack;
+      do {
+        nextTrack = _queue[random.nextInt(_queue.length)];
+      } while (nextTrack.id == _currentTrack!.id);
+      await playTrack(nextTrack);
+      return;
+    }
+
+    final idx = _queue.indexWhere((t) => t.id == _currentTrack!.id);
+    if (idx == _queue.length - 1 && _repeatMode == PlayerRepeatMode.off) {
+      await _audioService.pause();
+      await seek(Duration.zero);
+      return;
+    }
+    final nextIndex = (idx + 1) % _queue.length;
+    await playTrack(_queue[nextIndex]);
+  }
+
+  Future<void> playPrevious() async {
+    if (_queue.isEmpty || _currentTrack == null) return;
+
+    if (_position.inSeconds > 3) {
+      await seek(Duration.zero);
+      return;
+    }
+
+    final idx = _queue.indexWhere((t) => t.id == _currentTrack!.id);
+    final prevIndex = (idx - 1 + _queue.length) % _queue.length;
+    await playTrack(_queue[prevIndex]);
+  }
+
+  void _handleTrackCompleted() {
+    if (_repeatMode == PlayerRepeatMode.one && _currentTrack != null) {
+      seek(Duration.zero).then((_) => _audioService.resume());
+    } else if (_queue.length > 1 || _repeatMode == PlayerRepeatMode.all) {
+      playNext();
+    } else {
+      _isPlaying = false;
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _sleepTimer?.cancel();
+    for (final sub in _subscriptions) {
+      sub.cancel();
+    }
+    _audioService.dispose();
+    _onlineService.dispose();
+    super.dispose();
+  }
+}
