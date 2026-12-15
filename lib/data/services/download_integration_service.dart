@@ -8,11 +8,16 @@ import 'package:path_provider/path_provider.dart';
 import '../../domain/models/track.dart';
 import 'id3_bytes_parser.dart';
 import 'lyrics_service.dart';
+import 'online_music_service.dart';
 
 class DownloadIntegrationService {
-  DownloadIntegrationService({required this._lyricsService});
+  DownloadIntegrationService({
+    required this._lyricsService,
+    required this._onlineService,
+  });
 
   final LyricsService _lyricsService;
+  final OnlineMusicService _onlineService;
 
   static const String defaultServerUrl = 'http://127.0.0.1:8000';
 
@@ -40,19 +45,6 @@ class DownloadIntegrationService {
       throw Exception('Esta faixa não possui link de origem para download.');
     }
 
-    // Dispara download do MP3, capa e letra em paralelo!
-    final mp3Future = http
-        .post(
-          Uri.parse('$base/download'),
-          headers: const {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'url': mediaUrl,
-            'format_id': 'bestaudio',
-            'is_audio': true,
-          }),
-        )
-        .timeout(const Duration(minutes: 4));
-
     final lyricsFuture = _lyricsService.fetchLyrics(
       title: sourceTrack.title,
       artist: sourceTrack.artist,
@@ -60,21 +52,54 @@ class DownloadIntegrationService {
 
     final coverFuture = _downloadCoverBytes(sourceTrack.artworkUrl);
 
-    final mp3Resp = await mp3Future;
-    if (mp3Resp.statusCode != 200) {
-      String detail = 'HTTP ${mp3Resp.statusCode}';
-      try {
-        final decoded = jsonDecode(mp3Resp.body);
-        if (decoded is Map && decoded['detail'] != null) {
-          detail = decoded['detail'].toString();
-        }
-      } catch (_) {}
-      throw Exception('Servidor de download falhou: $detail');
+    Uint8List audioBytes = Uint8List(0);
+    String ext = 'mp3';
+
+    try {
+      final mp3Resp = await http
+          .post(
+            Uri.parse('$base/download'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'url': mediaUrl,
+              'format_id': 'bestaudio',
+              'is_audio': true,
+            }),
+          )
+          .timeout(const Duration(seconds: 25));
+
+      if (mp3Resp.statusCode == 200 && mp3Resp.bodyBytes.isNotEmpty) {
+        audioBytes = mp3Resp.bodyBytes;
+      }
+    } catch (_) {
+      // Se o servidor PC site-baixar-musica estiver offline (ex: 4G/5G na rua),
+      // faz download direto do stream M4A nativo no iPhone!
     }
 
-    final audioBytes = mp3Resp.bodyBytes;
+    if (audioBytes.isEmpty && !kIsWeb) {
+      final directStreamUri =
+          await _onlineService.getAudioStreamUrl(sourceTrack);
+      final directResp = await http.get(
+        directStreamUri,
+        headers: const {
+          'User-Agent': OnlineMusicService.iosYoutubeUserAgent,
+        },
+      ).timeout(const Duration(minutes: 3));
+
+      if (directResp.statusCode == 200 && directResp.bodyBytes.isNotEmpty) {
+        audioBytes = directResp.bodyBytes;
+        ext = 'm4a';
+      } else {
+        throw Exception(
+          'Falha ao baixar áudio direto (HTTP ${directResp.statusCode}).',
+        );
+      }
+    }
+
     if (audioBytes.isEmpty) {
-      throw Exception('O servidor retornou um arquivo de áudio vazio.');
+      throw Exception(
+        'Não foi possível baixar o áudio. Verifique a conexão ou o servidor de download.',
+      );
     }
 
     final lyrics = await lyricsFuture;
@@ -89,7 +114,7 @@ class DownloadIntegrationService {
     final safeBaseName = '${sourceTrack.artist} - ${sourceTrack.title}'
         .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
         .trim();
-    final fileName = '${safeBaseName.isEmpty ? "musica" : safeBaseName}.mp3';
+    final fileName = '${safeBaseName.isEmpty ? "musica" : safeBaseName}.$ext';
     final offlineId =
         'offline_dl_${sourceTrack.youtubeId ?? DateTime.now().microsecondsSinceEpoch}';
 

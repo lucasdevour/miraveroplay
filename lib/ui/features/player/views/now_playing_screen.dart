@@ -105,7 +105,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 520),
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(22, 6, 22, 32),
+                      padding: const EdgeInsets.fromLTRB(22, 14, 22, 32),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [

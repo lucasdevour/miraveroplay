@@ -22,13 +22,17 @@ void main() {
   );
 
   final lyricsService = LyricsService();
+  final onlineService = OnlineMusicService();
   final viewModel = MusicViewModel(
     localService: LocalMusicService(),
-    onlineService: OnlineMusicService(),
+    onlineService: onlineService,
     audioService: AudioPlayerService(),
     libraryService: LibraryStorageService(),
     lyricsService: lyricsService,
-    downloadService: DownloadIntegrationService(lyricsService: lyricsService),
+    downloadService: DownloadIntegrationService(
+      lyricsService: lyricsService,
+      onlineService: onlineService,
+    ),
   );
   runApp(MiraveroplayApp(viewModel: viewModel));
 }

@@ -2,16 +2,16 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import '../../domain/models/track.dart';
 
 class OnlineMusicService {
-  OnlineMusicService() : _yt = YoutubeExplode();
-
   static const _webProxyBase = 'http://127.0.0.1:8081';
 
-  final YoutubeExplode _yt;
+  static const String iosYoutubeUserAgent =
+      'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)';
+  static const String _androidYoutubeUserAgent =
+      'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip';
 
   Future<List<Track>> searchYouTube(String query) async {
     final trimmed = query.trim();
@@ -45,7 +45,7 @@ class OnlineMusicService {
     required String provider,
   }) async {
     final resp = await http.post(
-      Uri.parse('https://www.youtube.com/youtubei/v1/search'),
+      Uri.parse('https://www.youtube.com/youtubei/v1/search?prettyPrint=false'),
       headers: const {'Content-Type': 'application/json'},
       body: jsonEncode({
         'context': {
@@ -248,24 +248,120 @@ class OnlineMusicService {
       videoId = fallback.first.youtubeId;
     }
 
-    final manifest = await _yt.videos.streamsClient.getManifest(videoId!);
-    final audioStreams = manifest.audioOnly;
-    if (audioStreams.isEmpty) {
-      throw Exception('Stream de áudio indisponível para esta faixa.');
+    // 1) Tenta cliente nativo IOS_20 (retorna audio/mp4 compatível direto com AVPlayer do iPhone)
+    final iosStream = await _fetchInnerTubeAudioUrl(
+      videoId: videoId!,
+      userAgent: iosYoutubeUserAgent,
+      clientNameHeader: '5',
+      clientPayload: const {
+        'clientName': 'IOS',
+        'clientVersion': '20.10.4',
+        'deviceMake': 'Apple',
+        'deviceModel': 'iPhone16,2',
+        'osName': 'iPhone',
+        'osVersion': '18.3.2.22D82',
+        'hl': 'pt',
+        'gl': 'BR',
+      },
+    );
+    if (iosStream != null) return iosStream;
+
+    // 2) Fallback automático para cliente ANDROID_20
+    final androidStream = await _fetchInnerTubeAudioUrl(
+      videoId: videoId,
+      userAgent: _androidYoutubeUserAgent,
+      clientNameHeader: '3',
+      clientPayload: const {
+        'clientName': 'ANDROID',
+        'clientVersion': '20.10.38',
+        'androidSdkVersion': 34,
+        'osName': 'Android',
+        'osVersion': '14',
+        'hl': 'pt',
+        'gl': 'BR',
+      },
+    );
+    if (androidStream != null) return androidStream;
+
+    throw Exception(
+      'Stream de áudio temporariamente indisponível para "${track.title}".',
+    );
+  }
+
+  Future<Uri?> _fetchInnerTubeAudioUrl({
+    required String videoId,
+    required String userAgent,
+    required String clientNameHeader,
+    required Map<String, dynamic> clientPayload,
+  }) async {
+    try {
+      final resp = await http
+          .post(
+            Uri.parse(
+              'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+            ),
+            headers: {
+              'Content-Type': 'application/json',
+              'User-Agent': userAgent,
+              'X-Youtube-Client-Name': clientNameHeader,
+            },
+            body: jsonEncode({
+              'context': {'client': clientPayload},
+              'videoId': videoId,
+              'contentCheckOk': true,
+              'racyCheckOk': true,
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+
+      if (resp.statusCode != 200) return null;
+
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final streamingData = data['streamingData'] as Map<String, dynamic>?;
+      if (streamingData == null) return null;
+
+      final adaptive =
+          (streamingData['adaptiveFormats'] as List<dynamic>?) ?? const [];
+
+      String? bestMp4Url;
+      int bestMp4Bitrate = -1;
+      String? fallbackAudioUrl;
+      int fallbackBitrate = -1;
+
+      for (final raw in adaptive) {
+        if (raw is! Map<String, dynamic>) continue;
+        final url = raw['url'] as String?;
+        if (url == null || url.isEmpty || !url.startsWith('http')) continue;
+
+        final mime = (raw['mimeType'] as String? ?? '').toLowerCase();
+        final bitrate = (raw['bitrate'] as num?)?.toInt() ?? 0;
+
+        if (mime.startsWith('audio/mp4')) {
+          if (bitrate > bestMp4Bitrate) {
+            bestMp4Bitrate = bitrate;
+            bestMp4Url = url;
+          }
+        } else if (mime.startsWith('audio/')) {
+          if (bitrate > fallbackBitrate) {
+            fallbackBitrate = bitrate;
+            fallbackAudioUrl = url;
+          }
+        }
+      }
+
+      final chosen = bestMp4Url ?? fallbackAudioUrl;
+      if (chosen != null) return Uri.parse(chosen);
+
+      // Último recurso: HLS manifest nativo do iOS
+      final hls = streamingData['hlsManifestUrl'] as String?;
+      if (hls != null && hls.startsWith('http')) {
+        return Uri.parse(hls);
+      }
+    } catch (e) {
+      debugPrint('InnerTube player error ($clientNameHeader): $e');
     }
-
-    final mp4Audio = audioStreams
-        .where((s) => s.container.name.toLowerCase() == 'mp4')
-        .toList();
-
-    final bestStream = mp4Audio.isNotEmpty
-        ? mp4Audio.withHighestBitrate()
-        : audioStreams.withHighestBitrate();
-
-    return bestStream.url;
+    return null;
   }
 
-  void dispose() {
-    _yt.close();
-  }
+  void dispose() {}
 }
