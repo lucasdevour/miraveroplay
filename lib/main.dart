@@ -11,7 +11,7 @@ import 'ui/core/theme/cyber_theme.dart';
 import 'ui/features/player/view_models/music_view_model.dart';
 import 'ui/features/splash/splash_screen.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
@@ -30,8 +30,6 @@ Future<void> main() async {
     lyricsService: lyricsService,
     downloadService: DownloadIntegrationService(lyricsService: lyricsService),
   );
-  await viewModel.init();
-
   runApp(MiraveroplayApp(viewModel: viewModel));
 }
 
@@ -49,9 +47,114 @@ class MiraveroplayApp extends StatelessWidget {
           title: 'Miraveroplay',
           debugShowCheckedModeBanner: false,
           theme: CyberTheme.buildTheme(viewModel.themePreset),
-          home: SplashScreen(viewModel: viewModel),
+          home: _StartupGate(viewModel: viewModel),
         );
       },
+    );
+  }
+}
+
+class _StartupGate extends StatefulWidget {
+  const _StartupGate({required this.viewModel});
+
+  final MusicViewModel viewModel;
+
+  @override
+  State<_StartupGate> createState() => _StartupGateState();
+}
+
+class _StartupGateState extends State<_StartupGate> {
+  late Future<void> _initialization;
+
+  @override
+  void initState() {
+    super.initState();
+    _initialization = widget.viewModel.init();
+  }
+
+  void _retry() {
+    setState(() {
+      _initialization = widget.viewModel.init();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<void>(
+      future: _initialization,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return _StartupError(error: snapshot.error!, onRetry: _retry);
+        }
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const _StartupLoading();
+        }
+        return SplashScreen(viewModel: widget.viewModel);
+      },
+    );
+  }
+}
+
+class _StartupLoading extends StatelessWidget {
+  const _StartupLoading();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberColors.paletteFor(AppThemePreset.miraveroplay);
+    return Scaffold(
+      backgroundColor: palette.bgDeep,
+      body: Center(
+        child: CircularProgressIndicator(color: palette.primary),
+      ),
+    );
+  }
+}
+
+class _StartupError extends StatelessWidget {
+  const _StartupError({required this.error, required this.onRetry});
+
+  final Object error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = CyberColors.paletteFor(AppThemePreset.miraveroplay);
+    return Scaffold(
+      backgroundColor: palette.bgDeep,
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.error_outline, color: palette.primary, size: 48),
+                const SizedBox(height: 16),
+                const Text(
+                  'Não foi possível iniciar o Miraveroplay',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SelectableText(
+                  error.toString(),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70),
+                ),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: onRetry,
+                  child: const Text('Tentar novamente'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
