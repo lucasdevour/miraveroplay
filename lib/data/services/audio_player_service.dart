@@ -25,17 +25,7 @@ class AudioPlayerService {
   Future<void> init({VoidCallback? onBecomingNoisy}) async {
     final session = await AudioSession.instance;
     await session.configure(
-      const AudioSessionConfiguration(
-        avAudioSessionCategory: AVAudioSessionCategory.playback,
-        avAudioSessionCategoryOptions: AVAudioSessionCategoryOptions(
-          0x00000004 | 0x00000020 | 0x00000040, // allowBluetooth | allowBluetoothA2dp | allowAirPlay
-        ),
-        avAudioSessionMode: AVAudioSessionMode.defaultMode,
-        androidAudioAttributes: AndroidAudioAttributes(
-          contentType: AndroidAudioContentType.music,
-          usage: AndroidAudioUsage.media,
-        ),
-        androidAudioFocusGainType: AndroidAudioFocusGainType.gain,
+      const AudioSessionConfiguration.music().copyWith(
         androidWillPauseWhenDucked: true,
       ),
     );
