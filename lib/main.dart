@@ -37,13 +37,27 @@ void main() {
   runApp(MiraveroplayApp(viewModel: viewModel));
 }
 
-class MiraveroplayApp extends StatelessWidget {
+class MiraveroplayApp extends StatefulWidget {
   const MiraveroplayApp({super.key, required this.viewModel});
 
   final MusicViewModel viewModel;
 
   @override
+  State<MiraveroplayApp> createState() => _MiraveroplayAppState();
+}
+
+class _MiraveroplayAppState extends State<MiraveroplayApp> {
+  Widget? _youtubeHostWidget;
+
+  @override
+  void initState() {
+    super.initState();
+    _youtubeHostWidget = widget.viewModel.buildYouTubeHostWidget();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final viewModel = widget.viewModel;
     return ListenableBuilder(
       listenable: viewModel,
       builder: (context, _) {
@@ -51,9 +65,107 @@ class MiraveroplayApp extends StatelessWidget {
           title: 'Miraveroplay',
           debugShowCheckedModeBanner: false,
           theme: CyberTheme.buildTheme(viewModel.themePreset),
+          builder: (context, child) {
+            final host = _youtubeHostWidget;
+            if (host == null) return child ?? const SizedBox.shrink();
+            return Stack(
+              children: [
+                ?child,
+                _YouTubeEmbedHostOverlay(
+                  viewModel: viewModel,
+                  hostWidget: host,
+                ),
+              ],
+            );
+          },
           home: _StartupGate(viewModel: viewModel),
         );
       },
+    );
+  }
+}
+
+class _YouTubeEmbedHostOverlay extends StatelessWidget {
+  const _YouTubeEmbedHostOverlay({
+    required this.viewModel,
+    required this.hostWidget,
+  });
+
+  final MusicViewModel viewModel;
+  final Widget hostWidget;
+
+  @override
+  Widget build(BuildContext context) {
+    final isActive = viewModel.isUsingYouTubeEmbed;
+    final showVideo = viewModel.showYouTubeVideo;
+    final topPad = MediaQuery.paddingOf(context).top;
+    final palette = CyberColors.paletteFor(viewModel.themePreset);
+
+    // Mantém o WKWebView montado dentro da tela com tamanho válido (240x135)
+    // para que o iOS nunca suspenda o áudio do Player Oficial do YouTube.
+    return Positioned(
+      top: topPad + 64,
+      right: 16,
+      child: IgnorePointer(
+        ignoring: !showVideo,
+        child: AnimatedOpacity(
+          duration: const Duration(milliseconds: 180),
+          opacity: showVideo ? 1.0 : (isActive ? 0.01 : 0.0),
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              width: 240,
+              height: 135,
+              decoration: BoxDecoration(
+                color: palette.bgDeep,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: palette.primary.withValues(alpha: 0.55),
+                  width: 1.5,
+                ),
+                boxShadow: showVideo
+                    ? [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.65),
+                          blurRadius: 20,
+                          offset: const Offset(0, 8),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12.5),
+                child: Stack(
+                  children: [
+                    Positioned.fill(child: hostWidget),
+                    if (showVideo)
+                      Positioned(
+                        top: 6,
+                        right: 6,
+                        child: GestureDetector(
+                          onTap: () => viewModel.setShowYouTubeVideo(false),
+                          child: Container(
+                            width: 26,
+                            height: 26,
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.72),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.close_rounded,
+                              size: 16,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

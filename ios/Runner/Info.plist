@@ -35,6 +35,8 @@
 	<string>O Miraveroplay usa Bluetooth para conectar e controlar a reprodução em fones de ouvido, caixas de som e som automotivo.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>O Miraveroplay usa Bluetooth para transmitir áudio para seus dispositivos.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>O Miraveroplay acessa a rede Wi-Fi local para conectar ao seu servidor PC (site-baixar-musica) para streaming nativo e downloads MP3.</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
@@ -42,6 +44,8 @@
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
 		<true/>
 	</dict>
 	<key>UIApplicationSceneManifest</key>

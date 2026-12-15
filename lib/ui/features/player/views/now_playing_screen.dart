@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../data/services/audio_player_service.dart';
 import '../../../../domain/models/track.dart';
 import '../../../core/theme/cyber_theme.dart';
 import '../../../core/widgets/cyber_widgets.dart';
@@ -127,9 +128,18 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                                     Text(
                                       track.isOffline
                                           ? 'TOCANDO DO DISPOSITIVO'
-                                          : (track.source == TrackSource.spotify
-                                              ? 'SPOTIFY BRIDGE'
-                                              : 'YOUTUBE STREAM'),
+                                          : switch (viewModel.activeEngine) {
+                                              ActivePlaybackEngine
+                                                    .pcServerNative =>
+                                                'SERVIDOR PC · ÁUDIO NATIVO',
+                                              ActivePlaybackEngine
+                                                    .youtubeOfficialEmbed =>
+                                                'YOUTUBE OFICIAL · STREAM',
+                                              _ => track.source ==
+                                                      TrackSource.spotify
+                                                  ? 'SPOTIFY BRIDGE'
+                                                  : 'YOUTUBE STREAM',
+                                            },
                                       style: const TextStyle(
                                         fontSize: 10,
                                         fontWeight: FontWeight.w600,
@@ -400,6 +410,20 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                                 ),
                               ),
                               const Spacer(),
+                              if (viewModel.isUsingYouTubeEmbed)
+                                IconButton(
+                                  tooltip: viewModel.showYouTubeVideo
+                                      ? 'Ocultar vídeo'
+                                      : 'Ver vídeo do YouTube',
+                                  onPressed: viewModel.toggleYouTubeVideo,
+                                  icon: Icon(
+                                    Icons.ondemand_video_rounded,
+                                    size: 21,
+                                    color: viewModel.showYouTubeVideo
+                                        ? palette.primary
+                                        : Colors.white70,
+                                  ),
+                                ),
                               if (!track.isOffline)
                                 viewModel.isDownloading(track.id)
                                     ? Padding(

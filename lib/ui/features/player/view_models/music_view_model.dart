@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:just_audio/just_audio.dart';
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../data/services/audio_player_service.dart';
@@ -159,6 +159,27 @@ class MusicViewModel extends ChangeNotifier {
   bool _isLoadingLyrics = false;
   bool get isLoadingLyrics => _isLoadingLyrics;
 
+  bool _showYouTubeVideo = false;
+  bool get showYouTubeVideo => _showYouTubeVideo && isUsingYouTubeEmbed;
+  bool _embedFallbackAttempted = false;
+
+  ActivePlaybackEngine get activeEngine => _audioService.activeEngine;
+  bool get isUsingYouTubeEmbed => _audioService.isUsingYouTubeEmbed;
+
+  Widget? buildYouTubeHostWidget() => _audioService.buildYouTubeHostWidget();
+
+  void toggleYouTubeVideo() {
+    if (!isUsingYouTubeEmbed) return;
+    _showYouTubeVideo = !_showYouTubeVideo;
+    notifyListeners();
+  }
+
+  void setShowYouTubeVideo(bool value) {
+    if (_showYouTubeVideo == value) return;
+    _showYouTubeVideo = value;
+    notifyListeners();
+  }
+
   String? _errorMessage;
   String? get errorMessage => _errorMessage;
 
@@ -210,8 +231,17 @@ class MusicViewModel extends ChangeNotifier {
     _audioQuality = prefs.getString(_audioQualityKey) ?? 'Alta (256 kbps)';
     _selectedAudioOutput =
         prefs.getString(_audioOutputKey) ?? 'Este dispositivo';
-    _downloadServerUrl = prefs.getString(_downloadServerKey) ??
-        DownloadIntegrationService.defaultServerUrl;
+    final savedServer = prefs.getString(_downloadServerKey);
+    if (!kIsWeb &&
+        (savedServer == null ||
+            savedServer.trim().isEmpty ||
+            savedServer.trim() == 'http://127.0.0.1:8000')) {
+      _downloadServerUrl = DownloadIntegrationService.defaultServerUrl;
+      await prefs.setString(_downloadServerKey, _downloadServerUrl);
+    } else {
+      _downloadServerUrl =
+          savedServer ?? DownloadIntegrationService.defaultServerUrl;
+    }
 
     _offlineTracks = await _localService.loadSavedTracks();
     _playlists = await _libraryService.loadPlaylists();
@@ -265,10 +295,14 @@ class MusicViewModel extends ChangeNotifier {
     );
 
     _subscriptions.add(
-      _audioService.playerStateStream.listen((state) {
-        if (state.processingState == ProcessingState.completed) {
-          _handleTrackCompleted();
-        }
+      _audioService.completedStream.listen((_) {
+        _handleTrackCompleted();
+      }),
+    );
+
+    _subscriptions.add(
+      _audioService.youtubeErrorStream.listen((code) {
+        _handleYouTubeEmbedError(code);
       }),
     );
 
@@ -627,17 +661,49 @@ class MusicViewModel extends ChangeNotifier {
     _isLoadingTrack = true;
     _currentLyrics = null;
     _errorMessage = null;
+    _embedFallbackAttempted = false;
     notifyListeners();
 
     await _recordRecent(track);
 
     try {
       if (track.isOffline) {
+        _showYouTubeVideo = false;
         await _audioService.playLocalTrack(track);
-      } else {
+      } else if (kIsWeb) {
         final stream = await _onlineService.getAudioStream(track);
         await _audioService.playResolvedStream(stream);
+      } else {
+        // MODO HÍBRIDO (iOS/Mobile):
+        // 1) Tenta servidor PC (site-baixar-musica) no Wi-Fi -> áudio nativo com tela bloqueada!
+        // 2) Se fora de casa (4G/5G) ou PC desligado -> Player Oficial do YouTube (sem corte 403!)
+        final videoId = await _onlineService.resolveVideoId(track);
+        bool playedViaPc = false;
+
+        final pcStreamUrl = await _onlineService.checkPcServerStreamUrl(
+          serverUrl: _downloadServerUrl,
+          videoId: videoId,
+        );
+        if (pcStreamUrl != null) {
+          try {
+            _showYouTubeVideo = false;
+            await _audioService.playPcServerStream(pcStreamUrl);
+            playedViaPc = true;
+          } catch (_) {
+            playedViaPc = false;
+          }
+        }
+
+        if (!playedViaPc) {
+          if (_audioService.isYouTubeEmbedSupported) {
+            await _audioService.playYouTubeEmbed(videoId);
+          } else {
+            final stream = await _onlineService.getAudioStream(track);
+            await _audioService.playResolvedStream(stream);
+          }
+        }
       }
+
       if (_playbackSpeed != 1.0) {
         await _audioService.setSpeed(_playbackSpeed);
       }
@@ -779,6 +845,32 @@ class MusicViewModel extends ChangeNotifier {
     final idx = _queue.indexWhere((t) => t.id == _currentTrack!.id);
     final prevIndex = (idx - 1 + _queue.length) % _queue.length;
     await playTrack(_queue[prevIndex]);
+  }
+
+  Future<void> _handleYouTubeEmbedError(int code) async {
+    final track = _currentTrack;
+    if (track == null || !isUsingYouTubeEmbed) return;
+
+    if ((code == 101 || code == 150) && !_embedFallbackAttempted) {
+      _embedFallbackAttempted = true;
+      final excludeId =
+          _audioService.activeYouTubeVideoId ?? track.youtubeId ?? '';
+      final altId = await _onlineService.findEmbeddableAlternativeVideoId(
+        track,
+        excludeVideoId: excludeId,
+      );
+      if (altId != null) {
+        _statusMessage =
+            'Clipe oficial restrito — carregando versão de áudio alternativa...';
+        notifyListeners();
+        await _audioService.playYouTubeEmbed(altId);
+        return;
+      }
+    }
+
+    _errorMessage =
+        'O YouTube restringiu a reprodução incorporada deste vídeo (código $code). Tente outra faixa ou conecte ao servidor do PC no Wi-Fi.';
+    notifyListeners();
   }
 
   void _handleTrackCompleted() {

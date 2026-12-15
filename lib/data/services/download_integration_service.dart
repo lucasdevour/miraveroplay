@@ -21,14 +21,21 @@ class DownloadIntegrationService {
   final LyricsService _lyricsService;
   final OnlineMusicService _onlineService;
 
-  static const String defaultServerUrl = 'http://127.0.0.1:8000';
+  static String get defaultServerUrl =>
+      kIsWeb ? 'http://127.0.0.1:8000' : 'http://192.168.0.155:8000';
 
   Future<bool> testConnection(String serverUrl) async {
     final base = _normalizeBaseUrl(serverUrl);
     try {
+      final healthResp = await http
+          .get(Uri.parse('$base/health'))
+          .timeout(const Duration(seconds: 3));
+      if (healthResp.statusCode == 200) return true;
+    } catch (_) {}
+    try {
       final resp = await http
           .get(Uri.parse('$base/'))
-          .timeout(const Duration(seconds: 5));
+          .timeout(const Duration(seconds: 4));
       return resp.statusCode < 500;
     } catch (_) {
       return false;
@@ -79,9 +86,15 @@ class DownloadIntegrationService {
     }
 
     if (audioBytes.isEmpty && !kIsWeb) {
-      final stream = await _onlineService.getAudioStream(sourceTrack);
-      audioBytes = await _downloadInChunks(stream);
-      ext = 'm4a';
+      try {
+        final stream = await _onlineService.getAudioStream(sourceTrack);
+        audioBytes = await _downloadInChunks(stream);
+        ext = 'm4a';
+      } catch (e) {
+        throw Exception(
+          'Para baixar a música completa em MP3 + capa + letra, conecte no Wi-Fi de casa com o servidor site-baixar-musica aberto em $base.',
+        );
+      }
     }
 
     if (audioBytes.isEmpty) {

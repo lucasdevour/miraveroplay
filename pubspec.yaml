@@ -46,6 +46,8 @@ dependencies:
   audio_metadata_reader: ^1.8.1
   web: ^1.1.2
   flex_color_scheme: ^9.0.0
+  webview_flutter: ^4.14.1
+  webview_flutter_wkwebview: ^3.27.2
 
 dev_dependencies:
   flutter_test:

@@ -269,7 +269,8 @@ class SettingsScreen extends StatelessWidget {
                     ],
                   ),
 
-                  const _SettingsHeader('SERVIDOR DE DOWNLOAD (SITE-BAIXAR-MUSICA)'),
+                  const _SettingsHeader(
+                      'MODO HÍBRIDO & SERVIDOR PC (SITE-BAIXAR-MUSICA)'),
                   _SettingsCard(
                     color: palette.bgSurface,
                     children: [
@@ -279,7 +280,7 @@ class SettingsScreen extends StatelessWidget {
                           color: palette.primary,
                         ),
                         title: const Text(
-                          'Endereço do Servidor',
+                          'Endereço do Servidor PC',
                           style: TextStyle(
                             fontWeight: FontWeight.w600,
                             color: CyberColors.textPrimary,
@@ -313,7 +314,7 @@ class SettingsScreen extends StatelessWidget {
                           ),
                         ),
                         subtitle: const Text(
-                          'Baixa MP3 + capa + letra direto para sua biblioteca Offline',
+                          'No Wi-Fi de casa usa o PC (áudio nativo + tela bloqueada + baixar MP3). No 4G/5G usa o Player Oficial do YouTube automaticamente.',
                           style: TextStyle(
                             fontSize: 12,
                             color: CyberColors.textSecondary,
@@ -447,7 +448,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'No PC use http://127.0.0.1:8000. No iPhone pelo Wi-Fi use o IP do seu PC (ex: http://192.168.1.10:8000).',
+                  'No iPhone pelo Wi-Fi de casa, use o IP do seu PC (ex: http://192.168.0.155:8000). Fora de casa no 4G/5G, o app alterna automaticamente para o Player Oficial do YouTube.',
                   style: TextStyle(
                     fontSize: 12,
                     color: CyberColors.textSecondary,
@@ -459,7 +460,7 @@ class SettingsScreen extends StatelessWidget {
                   controller: controller,
                   style: const TextStyle(color: CyberColors.textPrimary),
                   decoration: InputDecoration(
-                    hintText: 'http://127.0.0.1:8000',
+                    hintText: 'http://192.168.0.155:8000',
                     filled: true,
                     fillColor: palette.bgDeep,
                     border: OutlineInputBorder(

@@ -237,6 +237,82 @@ class OnlineMusicService {
     );
   }
 
+  Future<String> resolveVideoId(Track track) async {
+    final existing = track.youtubeId;
+    if (existing != null && existing.isNotEmpty) {
+      return existing;
+    }
+    final fallback = await _searchInnerTubeDirect(
+      '${track.title} ${track.artist} audio',
+      provider: 'youtube',
+    );
+    final match = fallback.firstWhere(
+      (t) => t.youtubeId != null && t.youtubeId!.isNotEmpty,
+      orElse: () => throw Exception(
+        'Nenhum stream de áudio encontrado para "${track.title}".',
+      ),
+    );
+    return match.youtubeId!;
+  }
+
+  /// Quando o dono de um clipe oficial bloqueia reprodução incorporada (Erro 101/150),
+  /// busca automaticamente uma versão áudio/letra incorporável da mesma música.
+  Future<String?> findEmbeddableAlternativeVideoId(
+    Track track, {
+    required String excludeVideoId,
+  }) async {
+    try {
+      final results = await _searchInnerTubeDirect(
+        '${track.title} ${track.artist} lyrics audio',
+        provider: 'youtube',
+      );
+      for (final item in results) {
+        final id = item.youtubeId;
+        if (id != null && id.isNotEmpty && id != excludeVideoId) {
+          return id;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Verifica em até 1,4s se o servidor PC (site-baixar-musica) está online no Wi-Fi
+  /// e suporta streaming nativo (`/stream/<id>.m4a`).
+  Future<Uri?> checkPcServerStreamUrl({
+    required String serverUrl,
+    required String videoId,
+  }) async {
+    final trimmed = serverUrl.trim();
+    if (trimmed.isEmpty) return null;
+    final base = trimmed.endsWith('/')
+        ? trimmed.substring(0, trimmed.length - 1)
+        : trimmed;
+    final parsed = Uri.tryParse(base);
+    if (parsed == null || !parsed.hasScheme || parsed.host.isEmpty) {
+      return null;
+    }
+
+    // No iPhone/Mobile, 127.0.0.1 / localhost aponta para o próprio celular, não para o PC.
+    if (!kIsWeb &&
+        (parsed.host == '127.0.0.1' ||
+            parsed.host.toLowerCase() == 'localhost')) {
+      return null;
+    }
+
+    try {
+      final healthResp = await http
+          .get(Uri.parse('$base/health'))
+          .timeout(const Duration(milliseconds: 1400));
+      if (healthResp.statusCode == 200) {
+        final data = jsonDecode(healthResp.body);
+        if (data is Map<String, dynamic> && data['stream'] == true) {
+          return Uri.parse('$base/stream/$videoId.m4a');
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
   Future<Uri> getAudioStreamUrl(Track track) async {
     final resolved = await getAudioStream(track);
     return resolved.uri;
