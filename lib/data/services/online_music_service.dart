@@ -5,6 +5,18 @@ import 'package:http/http.dart' as http;
 
 import '../../domain/models/track.dart';
 
+class ResolvedAudioStream {
+  const ResolvedAudioStream({
+    required this.uri,
+    required this.contentLength,
+    this.mimeType = 'audio/mp4',
+  });
+
+  final Uri uri;
+  final int contentLength;
+  final String mimeType;
+}
+
 class OnlineMusicService {
   static const _webProxyBase = 'http://127.0.0.1:8081';
 
@@ -226,13 +238,21 @@ class OnlineMusicService {
   }
 
   Future<Uri> getAudioStreamUrl(Track track) async {
+    final resolved = await getAudioStream(track);
+    return resolved.uri;
+  }
+
+  Future<ResolvedAudioStream> getAudioStream(Track track) async {
     String? videoId = track.youtubeId;
 
     if (kIsWeb) {
       if (videoId == null || videoId.isEmpty) {
         throw Exception('ID do stream não encontrado para "${track.title}".');
       }
-      return Uri.parse('$_webProxyBase/stream?id=$videoId');
+      return ResolvedAudioStream(
+        uri: Uri.parse('$_webProxyBase/stream?id=$videoId'),
+        contentLength: 0,
+      );
     }
 
     if (videoId == null || videoId.isEmpty) {
@@ -249,7 +269,7 @@ class OnlineMusicService {
     }
 
     // 1) Tenta cliente nativo IOS_20 (retorna audio/mp4 compatível direto com AVPlayer do iPhone)
-    final iosStream = await _fetchInnerTubeAudioUrl(
+    final iosStream = await _fetchInnerTubeAudioStream(
       videoId: videoId!,
       userAgent: iosYoutubeUserAgent,
       clientNameHeader: '5',
@@ -267,7 +287,7 @@ class OnlineMusicService {
     if (iosStream != null) return iosStream;
 
     // 2) Fallback automático para cliente ANDROID_20
-    final androidStream = await _fetchInnerTubeAudioUrl(
+    final androidStream = await _fetchInnerTubeAudioStream(
       videoId: videoId,
       userAgent: _androidYoutubeUserAgent,
       clientNameHeader: '3',
@@ -288,7 +308,7 @@ class OnlineMusicService {
     );
   }
 
-  Future<Uri?> _fetchInnerTubeAudioUrl({
+  Future<ResolvedAudioStream?> _fetchInnerTubeAudioStream({
     required String videoId,
     required String userAgent,
     required String clientNameHeader,
@@ -323,9 +343,9 @@ class OnlineMusicService {
       final adaptive =
           (streamingData['adaptiveFormats'] as List<dynamic>?) ?? const [];
 
-      String? bestMp4Url;
+      ResolvedAudioStream? bestMp4;
       int bestMp4Bitrate = -1;
-      String? fallbackAudioUrl;
+      ResolvedAudioStream? fallbackAudio;
       int fallbackBitrate = -1;
 
       for (final raw in adaptive) {
@@ -335,27 +355,40 @@ class OnlineMusicService {
 
         final mime = (raw['mimeType'] as String? ?? '').toLowerCase();
         final bitrate = (raw['bitrate'] as num?)?.toInt() ?? 0;
+        final contentLen =
+            int.tryParse(raw['contentLength']?.toString() ?? '') ?? 0;
 
         if (mime.startsWith('audio/mp4')) {
           if (bitrate > bestMp4Bitrate) {
             bestMp4Bitrate = bitrate;
-            bestMp4Url = url;
+            bestMp4 = ResolvedAudioStream(
+              uri: Uri.parse(url),
+              contentLength: contentLen,
+              mimeType: 'audio/mp4',
+            );
           }
         } else if (mime.startsWith('audio/')) {
           if (bitrate > fallbackBitrate) {
             fallbackBitrate = bitrate;
-            fallbackAudioUrl = url;
+            fallbackAudio = ResolvedAudioStream(
+              uri: Uri.parse(url),
+              contentLength: contentLen,
+              mimeType: mime.split(';').first,
+            );
           }
         }
       }
 
-      final chosen = bestMp4Url ?? fallbackAudioUrl;
-      if (chosen != null) return Uri.parse(chosen);
+      if (bestMp4 != null) return bestMp4;
+      if (fallbackAudio != null) return fallbackAudio;
 
-      // Último recurso: HLS manifest nativo do iOS
       final hls = streamingData['hlsManifestUrl'] as String?;
       if (hls != null && hls.startsWith('http')) {
-        return Uri.parse(hls);
+        return ResolvedAudioStream(
+          uri: Uri.parse(hls),
+          contentLength: 0,
+          mimeType: 'application/x-mpegURL',
+        );
       }
     } catch (e) {
       debugPrint('InnerTube player error ($clientNameHeader): $e');

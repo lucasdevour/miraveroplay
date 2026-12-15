@@ -5,12 +5,15 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../../domain/models/track.dart';
+import 'ios_audio_proxy.dart';
+import 'online_music_service.dart';
 import 'web_audio_helper.dart';
 
 class AudioPlayerService {
   AudioPlayerService() : _player = AudioPlayer();
 
   final AudioPlayer _player;
+  final LocalIosAudioProxy _iosProxy = LocalIosAudioProxy();
   String? _activeBlobUrl;
 
   AudioPlayer get player => _player;
@@ -66,27 +69,36 @@ class AudioPlayerService {
     unawaited(_player.play());
   }
 
-  Future<void> playStreamUri(Uri uri) async {
+  Future<void> playResolvedStream(ResolvedAudioStream stream) async {
     await _player.stop();
     await _player.setVolume(1.0);
 
     if (kIsWeb) {
-      await _player.setUrl(uri.toString());
+      await _player.setUrl(stream.uri.toString());
       unawaited(_player.play());
       return;
     }
 
-    await _player.setAudioSource(
-      AudioSource.uri(
-        uri,
-        headers: const {
-          'User-Agent':
-              'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)',
-        },
-      ),
-    );
+    // No iOS/Mobile: usa micro-proxy local (.m4a) que fatia em chunks de 512 KB
+    // com Range header — 100% compatível com o AVPlayer nativo da Apple!
+    if (stream.contentLength > 0) {
+      final localProxyUrl = await _iosProxy.registerStream(
+        upstreamUrl: stream.uri,
+        contentLength: stream.contentLength,
+        mimeType: stream.mimeType,
+      );
+      await _player.setUrl(localProxyUrl.toString());
+      unawaited(_player.play());
+      return;
+    }
+
+    await _player.setUrl(stream.uri.toString());
     unawaited(_player.play());
   }
+
+  Future<void> playStreamUri(Uri uri) => playResolvedStream(
+        ResolvedAudioStream(uri: uri, contentLength: 0),
+      );
 
   Future<void> pause() => _player.pause();
 
@@ -100,8 +112,9 @@ class AudioPlayerService {
 
   Future<void> stop() => _player.stop();
 
-  Future<void> dispose() {
+  Future<void> dispose() async {
     revokeWebAudioBlobUrl(_activeBlobUrl);
-    return _player.dispose();
+    await _iosProxy.dispose();
+    await _player.dispose();
   }
 }

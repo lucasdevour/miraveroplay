@@ -635,8 +635,8 @@ class MusicViewModel extends ChangeNotifier {
       if (track.isOffline) {
         await _audioService.playLocalTrack(track);
       } else {
-        final streamUri = await _onlineService.getAudioStreamUrl(track);
-        await _audioService.playStreamUri(streamUri);
+        final stream = await _onlineService.getAudioStream(track);
+        await _audioService.playResolvedStream(stream);
       }
       if (_playbackSpeed != 1.0) {
         await _audioService.setSpeed(_playbackSpeed);

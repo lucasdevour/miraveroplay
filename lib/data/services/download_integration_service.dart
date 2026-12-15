@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -77,23 +79,9 @@ class DownloadIntegrationService {
     }
 
     if (audioBytes.isEmpty && !kIsWeb) {
-      final directStreamUri =
-          await _onlineService.getAudioStreamUrl(sourceTrack);
-      final directResp = await http.get(
-        directStreamUri,
-        headers: const {
-          'User-Agent': OnlineMusicService.iosYoutubeUserAgent,
-        },
-      ).timeout(const Duration(minutes: 3));
-
-      if (directResp.statusCode == 200 && directResp.bodyBytes.isNotEmpty) {
-        audioBytes = directResp.bodyBytes;
-        ext = 'm4a';
-      } else {
-        throw Exception(
-          'Falha ao baixar áudio direto (HTTP ${directResp.statusCode}).',
-        );
-      }
+      final stream = await _onlineService.getAudioStream(sourceTrack);
+      audioBytes = await _downloadInChunks(stream);
+      ext = 'm4a';
     }
 
     if (audioBytes.isEmpty) {
@@ -174,6 +162,55 @@ class DownloadIntegrationService {
       embeddedLyrics: lyrics,
       source: TrackSource.local,
     );
+  }
+
+  Future<Uint8List> _downloadInChunks(ResolvedAudioStream stream) async {
+    const chunkSize = 512 * 1024; // 512 KB por pedaço
+    final builder = BytesBuilder(copy: false);
+    final client = http.Client();
+
+    try {
+      final total = stream.contentLength;
+      if (total <= 0) {
+        final resp = await client.get(
+          stream.uri,
+          headers: const {
+            'Range': 'bytes=0-524287',
+            'User-Agent': OnlineMusicService.iosYoutubeUserAgent,
+          },
+        );
+        if (resp.statusCode != 200 && resp.statusCode != 206) {
+          throw Exception('Falha ao baixar áudio (HTTP ${resp.statusCode}).');
+        }
+        builder.add(resp.bodyBytes);
+        return builder.takeBytes();
+      }
+
+      int cursor = 0;
+      while (cursor < total) {
+        final end = math.min(cursor + chunkSize - 1, total - 1);
+        final resp = await client.get(
+          stream.uri,
+          headers: {
+            'Range': 'bytes=$cursor-$end',
+            'User-Agent': OnlineMusicService.iosYoutubeUserAgent,
+          },
+        ).timeout(const Duration(seconds: 20));
+
+        if (resp.statusCode != 200 && resp.statusCode != 206) {
+          throw Exception(
+            'Falha ao baixar chunk $cursor-$end (HTTP ${resp.statusCode}).',
+          );
+        }
+        if (resp.bodyBytes.isEmpty) break;
+        builder.add(resp.bodyBytes);
+        cursor += resp.bodyBytes.length;
+      }
+
+      return builder.takeBytes();
+    } finally {
+      client.close();
+    }
   }
 
   Future<Uint8List?> _downloadCoverBytes(String? artworkUrl) async {
