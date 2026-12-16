@@ -6,6 +6,15 @@ enum PlaybackMode { offline, online }
 
 enum OnlineProvider { youtube, spotify }
 
+enum OfflineSortOrder {
+  newest,
+  oldest,
+  titleAsc,
+  titleDesc,
+  artistAsc,
+  albumAsc,
+}
+
 class Track {
   const Track({
     required this.id,
@@ -23,6 +32,7 @@ class Track {
     this.spotifyUrl,
     this.embeddedLyrics,
     this.isFavorite = false,
+    this.addedAtMs,
     this.webBytes,
   });
 
@@ -41,6 +51,7 @@ class Track {
   final String? embeddedLyrics;
   final TrackSource source;
   final bool isFavorite;
+  final int? addedAtMs;
   final Uint8List? webBytes;
 
   bool get isOffline => source == TrackSource.local;
@@ -61,6 +72,7 @@ class Track {
     String? embeddedLyrics,
     TrackSource? source,
     bool? isFavorite,
+    int? addedAtMs,
     Uint8List? webBytes,
   }) {
     return Track(
@@ -79,6 +91,7 @@ class Track {
       embeddedLyrics: embeddedLyrics ?? this.embeddedLyrics,
       source: source ?? this.source,
       isFavorite: isFavorite ?? this.isFavorite,
+      addedAtMs: addedAtMs ?? this.addedAtMs,
       webBytes: webBytes ?? this.webBytes,
     );
   }
@@ -93,11 +106,13 @@ class Track {
       'artworkUrl': artworkUrl,
       'artworkPath': artworkPath,
       'localPath': localPath,
+      'fileName': fileName,
       'youtubeId': youtubeId,
       'spotifyUrl': spotifyUrl,
       'embeddedLyrics': embeddedLyrics,
       'source': source.name,
       'isFavorite': isFavorite,
+      'addedAtMs': addedAtMs,
     };
   }
 
@@ -111,6 +126,7 @@ class Track {
       artworkUrl: json['artworkUrl'] as String?,
       artworkPath: json['artworkPath'] as String?,
       localPath: json['localPath'] as String?,
+      fileName: json['fileName'] as String?,
       youtubeId: json['youtubeId'] as String?,
       spotifyUrl: json['spotifyUrl'] as String?,
       embeddedLyrics: json['embeddedLyrics'] as String?,
@@ -119,6 +135,7 @@ class Track {
         orElse: () => TrackSource.local,
       ),
       isFavorite: json['isFavorite'] as bool? ?? false,
+      addedAtMs: json['addedAtMs'] as int?,
     );
   }
 }

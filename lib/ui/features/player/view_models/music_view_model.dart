@@ -34,6 +34,7 @@ class MusicViewModel extends ChangeNotifier {
   static const _audioQualityKey = 'neon_pulse_audio_quality';
   static const _audioOutputKey = 'neon_pulse_audio_output';
   static const _downloadServerKey = 'miraveroplay_download_server_url';
+  static const _offlineSortPrefKey = 'miraveroplay_offline_sort';
 
   final LocalMusicService _localService;
   final OnlineMusicService _onlineService;
@@ -71,11 +72,17 @@ class MusicViewModel extends ChangeNotifier {
 
   bool isDownloadedOffline(Track track) {
     if (track.isOffline) return true;
-    return _offlineTracks.any(
-      (t) =>
-          (track.youtubeId != null && t.youtubeId == track.youtubeId) ||
-          t.title.toLowerCase() == track.title.toLowerCase(),
-    );
+    final targetKeys = LocalMusicService.buildCanonicalKeysForTrack(track);
+    return _offlineTracks.any((t) {
+      if (track.youtubeId != null && t.youtubeId == track.youtubeId) {
+        return true;
+      }
+      if (t.title.toLowerCase() == track.title.toLowerCase()) {
+        return true;
+      }
+      final tKeys = LocalMusicService.buildCanonicalKeysForTrack(t);
+      return targetKeys.any(tKeys.contains);
+    });
   }
 
   PlaybackMode _mode = PlaybackMode.offline;
@@ -87,19 +94,83 @@ class MusicViewModel extends ChangeNotifier {
   List<Track> _offlineTracks = [];
   List<Track> get offlineTracks => List.unmodifiable(_offlineTracks);
 
+  OfflineSortOrder _offlineSortOrder = OfflineSortOrder.newest;
+  OfflineSortOrder get offlineSortOrder => _offlineSortOrder;
+
   String _offlineFilter = '';
   String get offlineFilter => _offlineFilter;
 
+  List<Track> get sortedOfflineTracks {
+    final copy = List<Track>.from(_offlineTracks);
+    switch (_offlineSortOrder) {
+      case OfflineSortOrder.newest:
+        // Mantém a ordem natural (mais recentes primeiro), desempatando por addedAtMs quando disponível
+        return copy;
+      case OfflineSortOrder.oldest:
+        return copy.reversed.toList();
+      case OfflineSortOrder.titleAsc:
+        copy.sort(
+          (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+        );
+        return copy;
+      case OfflineSortOrder.titleDesc:
+        copy.sort(
+          (a, b) => b.title.toLowerCase().compareTo(a.title.toLowerCase()),
+        );
+        return copy;
+      case OfflineSortOrder.artistAsc:
+        copy.sort((a, b) {
+          final cmp = a.artist.toLowerCase().compareTo(b.artist.toLowerCase());
+          if (cmp != 0) return cmp;
+          return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        });
+        return copy;
+      case OfflineSortOrder.albumAsc:
+        copy.sort((a, b) {
+          final cmp = a.album.toLowerCase().compareTo(b.album.toLowerCase());
+          if (cmp != 0) return cmp;
+          return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+        });
+        return copy;
+    }
+  }
+
   List<Track> get filteredOfflineTracks {
-    if (_offlineFilter.trim().isEmpty) return offlineTracks;
+    final base = sortedOfflineTracks;
+    if (_offlineFilter.trim().isEmpty) return base;
     final q = _offlineFilter.toLowerCase();
-    return _offlineTracks
+    return base
         .where(
           (t) =>
               t.title.toLowerCase().contains(q) ||
-              t.artist.toLowerCase().contains(q),
+              t.artist.toLowerCase().contains(q) ||
+              t.album.toLowerCase().contains(q),
         )
         .toList();
+  }
+
+  List<Track> get allSelectableTracksForPlaylist {
+    final seenIds = <String>{};
+    final seenCanonical = <String>{};
+    final merged = <Track>[];
+
+    void addAllUnique(Iterable<Track> items) {
+      for (final t in items) {
+        if (seenIds.contains(t.id)) continue;
+        final keys = LocalMusicService.buildCanonicalKeysForTrack(t);
+        if (keys.isNotEmpty && keys.any(seenCanonical.contains)) continue;
+        seenIds.add(t.id);
+        seenCanonical.addAll(keys);
+        merged.add(t);
+      }
+    }
+
+    addAllUnique(sortedOfflineTracks);
+    addAllUnique(_favoriteTracks);
+    addAllUnique(_listenLaterTracks);
+    addAllUnique(_recentTracks);
+    addAllUnique(_onlineResults);
+    return merged;
   }
 
   List<Track> _onlineResults = [];
@@ -243,11 +314,21 @@ class MusicViewModel extends ChangeNotifier {
           savedServer ?? DownloadIntegrationService.defaultServerUrl;
     }
 
+    final savedSort = prefs.getString(_offlineSortPrefKey);
+    if (savedSort != null) {
+      _offlineSortOrder = OfflineSortOrder.values.firstWhere(
+        (e) => e.name == savedSort,
+        orElse: () => OfflineSortOrder.newest,
+      );
+    }
+
     _offlineTracks = await _localService.loadSavedTracks();
     _playlists = await _libraryService.loadPlaylists();
     _listenLaterTracks = await _libraryService.loadListenLater();
     _favoriteTracks = await _libraryService.loadFavorites();
     _recentTracks = await _libraryService.loadRecent();
+
+    await _repairSavedCollectionsMetadata();
 
     // Na Web, arquivos locais importados ficam só na memória da sessão:
     // remove entradas locais antigas sem bytes para evitar erro ao clicar após F5.
@@ -444,6 +525,82 @@ class MusicViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setOfflineSortOrder(OfflineSortOrder order) async {
+    if (_offlineSortOrder == order) return;
+    _offlineSortOrder = order;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_offlineSortPrefKey, order.name);
+  }
+
+  Future<void> _repairSavedCollectionsMetadata() async {
+    // Mapeia chaves canônicas das músicas offline válidas para religar referências caso
+    // alguma cópia duplicada com prefixo numérico tenha sido limpa.
+    final offlineByKey = <String, Track>{};
+    for (final t in _offlineTracks) {
+      for (final k in LocalMusicService.buildCanonicalKeysForTrack(t)) {
+        offlineByKey.putIfAbsent(k, () => t);
+      }
+    }
+
+    Track repairOne(Track item, void Function() markDirty) {
+      var fixed = LocalMusicService.repairTrackMetadata(item);
+      if (fixed.title != item.title || fixed.artist != item.artist) {
+        markDirty();
+      }
+      if (fixed.isOffline && !kIsWeb) {
+        final keys = LocalMusicService.buildCanonicalKeysForTrack(fixed);
+        for (final k in keys) {
+          final canonical = offlineByKey[k];
+          if (canonical != null && canonical.localPath != fixed.localPath) {
+            fixed = fixed.copyWith(
+              localPath: canonical.localPath,
+              artworkPath: fixed.artworkPath ?? canonical.artworkPath,
+            );
+            markDirty();
+            break;
+          }
+        }
+      }
+      return fixed;
+    }
+
+    bool playlistsDirty = false;
+    _playlists = _playlists.map((pl) {
+      final updatedTracks = pl.tracks
+          .map((t) => repairOne(t, () => playlistsDirty = true))
+          .toList();
+      return pl.copyWith(tracks: updatedTracks);
+    }).toList();
+    if (playlistsDirty) {
+      await _libraryService.savePlaylists(_playlists);
+    }
+
+    bool laterDirty = false;
+    _listenLaterTracks = _listenLaterTracks
+        .map((t) => repairOne(t, () => laterDirty = true))
+        .toList();
+    if (laterDirty) {
+      await _libraryService.saveListenLater(_listenLaterTracks);
+    }
+
+    bool favDirty = false;
+    _favoriteTracks = _favoriteTracks
+        .map((t) => repairOne(t, () => favDirty = true))
+        .toList();
+    if (favDirty) {
+      await _libraryService.saveFavorites(_favoriteTracks);
+    }
+
+    bool recentDirty = false;
+    _recentTracks = _recentTracks
+        .map((t) => repairOne(t, () => recentDirty = true))
+        .toList();
+    if (recentDirty) {
+      await _libraryService.saveRecent(_recentTracks);
+    }
+  }
+
   void setOfflineFilter(String query) {
     _offlineFilter = query;
     notifyListeners();
@@ -463,12 +620,29 @@ class MusicViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final imported = await _localService.pickAndImportAudioFiles();
-      if (imported.isNotEmpty) {
-        _offlineTracks = [...imported, ..._offlineTracks];
+      final result = await _localService.pickAndImportAudioFiles(
+        existingTracks: _offlineTracks,
+      );
+      if (result.canceled) {
+        return;
+      }
+
+      if (result.imported.isNotEmpty) {
+        _offlineTracks = [...result.imported, ..._offlineTracks];
         await _localService.saveTracks(_offlineTracks);
-        _statusMessage =
-            '${imported.length} ${imported.length == 1 ? "música importada" : "músicas importadas"} para o modo Offline!';
+        final countLabel =
+            '${result.imported.length} ${result.imported.length == 1 ? "nova música importada" : "novas músicas importadas"}';
+        if (result.skippedDuplicates > 0) {
+          final dupLabel =
+              '${result.skippedDuplicates} ${result.skippedDuplicates == 1 ? "duplicada ignorada" : "duplicadas ignoradas"}';
+          _statusMessage = '$countLabel ($dupLabel)!';
+        } else {
+          _statusMessage = '$countLabel para o modo Offline!';
+        }
+      } else if (result.skippedDuplicates > 0) {
+        _statusMessage = result.skippedDuplicates == 1
+            ? 'Essa música já está na sua biblioteca (duplicada ignorada).'
+            : 'Todas as ${result.skippedDuplicates} músicas selecionadas já estavam na sua biblioteca (nenhuma duplicada importada).';
       }
     } catch (e) {
       _errorMessage = 'Erro ao importar músicas: $e';
@@ -548,12 +722,22 @@ class MusicViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool isTrackInPlaylist(MusicPlaylist playlist, Track track) {
+    if (playlist.tracks.any((t) => t.id == track.id)) return true;
+    final targetKeys = LocalMusicService.buildCanonicalKeysForTrack(track);
+    if (targetKeys.isEmpty) return false;
+    return playlist.tracks.any(
+      (t) => LocalMusicService.buildCanonicalKeysForTrack(t)
+          .any(targetKeys.contains),
+    );
+  }
+
   Future<void> addTrackToPlaylist(String playlistId, Track track) async {
     final idx = _playlists.indexWhere((p) => p.id == playlistId);
     if (idx == -1) return;
 
     final playlist = _playlists[idx];
-    if (playlist.tracks.any((t) => t.id == track.id)) {
+    if (isTrackInPlaylist(playlist, track)) {
       _statusMessage = 'Essa música já está em "${playlist.name}".';
       notifyListeners();
       return;

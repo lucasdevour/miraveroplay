@@ -108,7 +108,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 constraints: const BoxConstraints(maxWidth: 560),
                 child: Column(
                   children: [
-                    // Topo estilo Print 1 do Spotify: Avatar + Pílulas de filtro (Tudo / Offline / Online / Playlists)
+                    // Topo limpo: Ícone Miraveroplay + apenas Offline e Online
                     _buildSpotifyTopBar(vm, palette),
                     Expanded(
                       child: AnimatedSwitcher(
@@ -118,6 +118,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           1 => isOffline
                               ? _buildOfflineSearchView(vm, palette)
                               : _buildOnlineSearchView(vm, palette),
+                          3 => _buildPlaylistsTab(vm, palette),
                           _ => LibraryTab(
                               key: const ValueKey('library_tab'),
                               viewModel: vm,
@@ -161,8 +162,7 @@ class _HomeScreenState extends State<HomeScreen> {
           Expanded(
             child: SizedBox(
               height: 34,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
+              child: Row(
                 children: [
                   _SpotifyPill(
                     label: 'Offline',
@@ -178,22 +178,6 @@ class _HomeScreenState extends State<HomeScreen> {
                     activeColor: palette.primary,
                     surfaceColor: palette.bgCard,
                     onTap: () => vm.setMode(PlaybackMode.online),
-                  ),
-                  const SizedBox(width: 8),
-                  _SpotifyPill(
-                    label: 'Playlists',
-                    selected: vm.navIndex == 2,
-                    activeColor: palette.primary,
-                    surfaceColor: palette.bgCard,
-                    onTap: () => vm.setNavIndex(2),
-                  ),
-                  const SizedBox(width: 8),
-                  _SpotifyPill(
-                    label: 'Bluetooth',
-                    selected: vm.selectedAudioOutput != 'Este dispositivo',
-                    activeColor: palette.primary,
-                    surfaceColor: palette.bgCard,
-                    onTap: () => showBluetoothDevicesSheet(context, vm),
                   ),
                 ],
               ),
@@ -223,21 +207,21 @@ class _HomeScreenState extends State<HomeScreen> {
           physics: const NeverScrollableScrollPhysics(),
           children: [
             _SpotifyQuickTile(
-              title: 'Músicas Offline',
-              icon: Icons.sd_storage_rounded,
+              title: 'Todas as Músicas',
+              icon: Icons.library_music_rounded,
               color: palette.primary,
               bgColor: palette.bgCard,
               onTap: () {
                 vm.setMode(PlaybackMode.offline);
-                vm.setNavIndex(1);
+                vm.setNavIndex(2);
               },
             ),
             _SpotifyQuickTile(
-              title: 'Ouvir Depois',
-              icon: Icons.bookmark_rounded,
+              title: 'Playlists',
+              icon: Icons.queue_music_rounded,
               color: const Color(0xFF8B5CF6),
               bgColor: palette.bgCard,
-              onTap: () => vm.setNavIndex(2),
+              onTap: () => vm.setNavIndex(3),
             ),
             _SpotifyQuickTile(
               title: 'Favoritas',
@@ -489,7 +473,7 @@ class _HomeScreenState extends State<HomeScreen> {
       key: const ValueKey('offline_search_view'),
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
           child: Row(
             children: [
               Expanded(
@@ -523,6 +507,8 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
+        if (vm.offlineTracks.isNotEmpty)
+          _buildOfflineSortRow(vm, palette, tracks.length),
         Expanded(
           child: tracks.isEmpty
               ? Center(
@@ -835,6 +821,285 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Widget _buildOfflineSortRow(
+    MusicViewModel vm,
+    AppThemePalette palette,
+    int visibleCount,
+  ) {
+    const options = <(OfflineSortOrder, String)>[
+      (OfflineSortOrder.newest, 'Mais recentes'),
+      (OfflineSortOrder.titleAsc, 'A–Z'),
+      (OfflineSortOrder.titleDesc, 'Z–A'),
+      (OfflineSortOrder.artistAsc, 'Artista'),
+      (OfflineSortOrder.albumAsc, 'Álbum'),
+      (OfflineSortOrder.oldest, 'Mais antigas'),
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.swap_vert_rounded,
+                  size: 16,
+                  color: Colors.white60,
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  '$visibleCount ${visibleCount == 1 ? "música" : "músicas"} · Classificar:',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white60,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 32,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: options.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                final item = options[index];
+                final selected = vm.offlineSortOrder == item.$1;
+                return _SpotifyPill(
+                  label: item.$2,
+                  selected: selected,
+                  activeColor: palette.primary,
+                  surfaceColor: palette.bgCard,
+                  onTap: () => vm.setOfflineSortOrder(item.$1),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------- ABA 3: PLAYLIST (TODAS AS PLAYLISTS + BOTÃO CRIAR PLAYLIST) ----------
+
+  Widget _buildPlaylistsTab(MusicViewModel vm, AppThemePalette palette) {
+    return Column(
+      key: const ValueKey('playlists_dedicated_tab'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Suas Playlists',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    Text(
+                      '${vm.playlists.length} ${vm.playlists.length == 1 ? "playlist criada" : "playlists criadas"}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.white60,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: palette.primary,
+                  foregroundColor: Colors.black,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 11,
+                  ),
+                ),
+                onPressed: () => showCreatePlaylistDialog(context, vm),
+                icon: const Icon(Icons.add_rounded, size: 19),
+                label: const Text(
+                  'Criar playlist',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: vm.playlists.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.queue_music_rounded,
+                          size: 52,
+                          color: palette.primary,
+                        ),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Nenhuma playlist criada ainda',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Crie playlists para academia, foco ou viagem e adicione suas músicas Offline ou Online.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.white60, fontSize: 13),
+                        ),
+                        const SizedBox(height: 18),
+                        ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: palette.primary,
+                            foregroundColor: Colors.black,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(24),
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 22,
+                              vertical: 12,
+                            ),
+                          ),
+                          onPressed: () =>
+                              showCreatePlaylistDialog(context, vm),
+                          icon: const Icon(Icons.add_rounded),
+                          label: const Text(
+                            'Criar primeira playlist',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                  itemCount: vm.playlists.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final pl = vm.playlists[index];
+                    final accent = Color(pl.accentHex);
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => PlaylistDetailScreen(
+                              viewModel: vm,
+                              playlistId: pl.id,
+                            ),
+                          ),
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: palette.bgCard,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 58,
+                              height: 58,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(8),
+                                gradient: LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [accent, palette.bgSurface],
+                                ),
+                              ),
+                              child: pl.tracks.isNotEmpty
+                                  ? CyberArtwork(
+                                      track: pl.tracks.first,
+                                      size: 58,
+                                      borderRadius: 8,
+                                    )
+                                  : const Icon(
+                                      Icons.queue_music_rounded,
+                                      color: Colors.white,
+                                      size: 28,
+                                    ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    pl.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    'Playlist · ${pl.tracks.length} ${pl.tracks.length == 1 ? "música" : "músicas"}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.white60,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (pl.tracks.isNotEmpty)
+                              IconButton(
+                                tooltip: 'Tocar playlist',
+                                onPressed: () => vm.playTrack(
+                                  pl.tracks.first,
+                                  contextQueue: pl.tracks,
+                                ),
+                                icon: Icon(
+                                  Icons.play_circle_fill_rounded,
+                                  color: palette.primary,
+                                  size: 36,
+                                ),
+                              ),
+                            const Icon(
+                              Icons.chevron_right_rounded,
+                              color: Colors.white54,
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildSpotifyBottomNav(MusicViewModel vm, AppThemePalette palette) {
     return Container(
       padding: const EdgeInsets.only(top: 6, bottom: 8),
@@ -866,10 +1131,10 @@ class _HomeScreenState extends State<HomeScreen> {
             onTap: () => vm.setNavIndex(2),
           ),
           _SpotifyNavItem(
-            icon: Icons.add_rounded,
-            label: 'Criar',
-            selected: false,
-            onTap: () => showCreatePlaylistDialog(context, vm),
+            icon: Icons.queue_music_rounded,
+            label: 'Playlist',
+            selected: vm.navIndex == 3,
+            onTap: () => vm.setNavIndex(3),
           ),
           _SpotifyNavItem(
             icon: Icons.settings_outlined,

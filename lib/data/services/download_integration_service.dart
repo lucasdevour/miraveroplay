@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../domain/models/track.dart';
 import 'id3_bytes_parser.dart';
+import 'local_music_service.dart';
 import 'lyrics_service.dart';
 import 'online_music_service.dart';
 
@@ -112,18 +113,26 @@ class DownloadIntegrationService {
       coverBytes = parsedId3.artworkBytes;
     }
 
-    final safeBaseName = '${sourceTrack.artist} - ${sourceTrack.title}'
+    final repaired = LocalMusicService.repairArtistAndTitle(
+      artist: sourceTrack.artist,
+      title: sourceTrack.title,
+    );
+    final cleanArtist = repaired.$1;
+    final cleanTitle = repaired.$2;
+
+    final safeBaseName = '$cleanArtist - $cleanTitle'
         .replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')
         .trim();
     final fileName = '${safeBaseName.isEmpty ? "musica" : safeBaseName}.$ext';
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     final offlineId =
         'offline_dl_${sourceTrack.youtubeId ?? DateTime.now().microsecondsSinceEpoch}';
 
     if (kIsWeb) {
       return Track(
         id: offlineId,
-        title: sourceTrack.title,
-        artist: sourceTrack.artist,
+        title: cleanTitle,
+        artist: cleanArtist,
         album: sourceTrack.album,
         duration: sourceTrack.duration,
         artworkUrl: sourceTrack.artworkUrl,
@@ -132,6 +141,7 @@ class DownloadIntegrationService {
         youtubeId: sourceTrack.youtubeId,
         spotifyUrl: sourceTrack.spotifyUrl,
         embeddedLyrics: lyrics,
+        addedAtMs: nowMs,
         source: TrackSource.local,
         webBytes: audioBytes,
       );
@@ -162,8 +172,8 @@ class DownloadIntegrationService {
 
     return Track(
       id: offlineId,
-      title: sourceTrack.title,
-      artist: sourceTrack.artist,
+      title: cleanTitle,
+      artist: cleanArtist,
       album: sourceTrack.album,
       duration: sourceTrack.duration,
       artworkUrl: sourceTrack.artworkUrl,
@@ -173,6 +183,7 @@ class DownloadIntegrationService {
       youtubeId: sourceTrack.youtubeId,
       spotifyUrl: sourceTrack.spotifyUrl,
       embeddedLyrics: lyrics,
+      addedAtMs: nowMs,
       source: TrackSource.local,
     );
   }
