@@ -233,6 +233,8 @@ class MusicViewModel extends ChangeNotifier {
   bool _showYouTubeVideo = false;
   bool get showYouTubeVideo => _showYouTubeVideo && isUsingYouTubeEmbed;
   bool _embedFallbackAttempted = false;
+  int _playRequestId = 0;
+  bool _isAutoAdvancing = false;
 
   ActivePlaybackEngine get activeEngine => _audioService.activeEngine;
   bool get isUsingYouTubeEmbed => _audioService.isUsingYouTubeEmbed;
@@ -384,6 +386,12 @@ class MusicViewModel extends ChangeNotifier {
     _subscriptions.add(
       _audioService.youtubeErrorStream.listen((code) {
         _handleYouTubeEmbedError(code);
+      }),
+    );
+
+    _subscriptions.add(
+      _audioService.playbackErrorStream.listen((err) {
+        _handleNativePlaybackError(err);
       }),
     );
 
@@ -825,7 +833,12 @@ class MusicViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> playTrack(Track track, {List<Track>? contextQueue}) async {
+  Future<void> playTrack(
+    Track track, {
+    List<Track>? contextQueue,
+    bool autoAdvance = false,
+    int remainingSkips = 0,
+  }) async {
     if (_mode == PlaybackMode.offline && !track.isOffline) {
       _errorMessage =
           'Você está no Modo Offline. Alterne para ONLINE no topo para ouvir esta faixa em streaming.';
@@ -839,6 +852,7 @@ class MusicViewModel extends ChangeNotifier {
       _queue = [track];
     }
 
+    final requestId = ++_playRequestId;
     _currentTrack = track;
     _position = Duration.zero;
     _duration = track.duration;
@@ -849,25 +863,29 @@ class MusicViewModel extends ChangeNotifier {
     notifyListeners();
 
     await _recordRecent(track);
+    if (requestId != _playRequestId) return;
 
-    try {
+    Future<void> startSelectedEngine() async {
       if (track.isOffline) {
         _showYouTubeVideo = false;
         await _audioService.playLocalTrack(track);
       } else if (kIsWeb) {
         final stream = await _onlineService.getAudioStream(track);
+        if (requestId != _playRequestId) return;
         await _audioService.playResolvedStream(stream);
       } else {
         // MODO HÍBRIDO (iOS/Mobile):
         // 1) Tenta servidor PC (site-baixar-musica) no Wi-Fi -> áudio nativo com tela bloqueada!
         // 2) Se fora de casa (4G/5G) ou PC desligado -> Player Oficial do YouTube (sem corte 403!)
         final videoId = await _onlineService.resolveVideoId(track);
+        if (requestId != _playRequestId) return;
         bool playedViaPc = false;
 
         final pcStreamUrl = await _onlineService.checkPcServerStreamUrl(
           serverUrl: _downloadServerUrl,
           videoId: videoId,
         );
+        if (requestId != _playRequestId) return;
         if (pcStreamUrl != null) {
           try {
             _showYouTubeVideo = false;
@@ -878,24 +896,58 @@ class MusicViewModel extends ChangeNotifier {
           }
         }
 
-        if (!playedViaPc) {
+        if (!playedViaPc && requestId == _playRequestId) {
           if (_audioService.isYouTubeEmbedSupported) {
             await _audioService.playYouTubeEmbed(videoId);
           } else {
             final stream = await _onlineService.getAudioStream(track);
+            if (requestId != _playRequestId) return;
             await _audioService.playResolvedStream(stream);
           }
         }
       }
+    }
 
+    try {
+      try {
+        await startSelectedEngine();
+      } catch (firstErr) {
+        if (requestId != _playRequestId) return;
+        final msg = firstErr.toString().toLowerCase();
+        final isInterrupted =
+            msg.contains('interrupted') || msg.contains('aborted');
+        if (isInterrupted) return;
+        // Retry once after brief pause (handles transient Bluetooth route/session switches)
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+        if (requestId != _playRequestId) return;
+        await startSelectedEngine();
+      }
+
+      if (requestId != _playRequestId) return;
       if (_playbackSpeed != 1.0) {
         await _audioService.setSpeed(_playbackSpeed);
       }
     } catch (e) {
+      if (requestId != _playRequestId) return;
+      final msg = e.toString().toLowerCase();
+      if (msg.contains('interrupted') || msg.contains('aborted')) {
+        return;
+      }
+      if (autoAdvance && remainingSkips > 0 && _queue.length > 1) {
+        _isLoadingTrack = false;
+        notifyListeners();
+        await playNext(
+          autoAdvance: true,
+          remainingSkips: remainingSkips - 1,
+        );
+        return;
+      }
       _errorMessage = 'Não foi possível reproduzir "${track.title}": $e';
     } finally {
-      _isLoadingTrack = false;
-      notifyListeners();
+      if (requestId == _playRequestId) {
+        _isLoadingTrack = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -995,8 +1047,14 @@ class MusicViewModel extends ChangeNotifier {
     }
   }
 
-  Future<void> playNext() async {
+  Future<void> playNext({
+    bool autoAdvance = false,
+    int? remainingSkips,
+  }) async {
     if (_queue.isEmpty || _currentTrack == null) return;
+
+    final skips = remainingSkips ??
+        (autoAdvance ? min(_queue.length - 1, 5) : 0);
 
     if (_isShuffle && _queue.length > 1) {
       final random = Random();
@@ -1004,7 +1062,11 @@ class MusicViewModel extends ChangeNotifier {
       do {
         nextTrack = _queue[random.nextInt(_queue.length)];
       } while (nextTrack.id == _currentTrack!.id);
-      await playTrack(nextTrack);
+      await playTrack(
+        nextTrack,
+        autoAdvance: autoAdvance,
+        remainingSkips: skips,
+      );
       return;
     }
 
@@ -1015,7 +1077,11 @@ class MusicViewModel extends ChangeNotifier {
       return;
     }
     final nextIndex = (idx + 1) % _queue.length;
-    await playTrack(_queue[nextIndex]);
+    await playTrack(
+      _queue[nextIndex],
+      autoAdvance: autoAdvance,
+      remainingSkips: skips,
+    );
   }
 
   Future<void> playPrevious() async {
@@ -1057,14 +1123,35 @@ class MusicViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _handleTrackCompleted() {
-    if (_repeatMode == PlayerRepeatMode.one && _currentTrack != null) {
-      seek(Duration.zero).then((_) => _audioService.resume());
-    } else if (_queue.length > 1 || _repeatMode == PlayerRepeatMode.all) {
-      playNext();
-    } else {
-      _isPlaying = false;
-      notifyListeners();
+  Future<void> _handleNativePlaybackError(Object err) async {
+    final msg = err.toString().toLowerCase();
+    if (msg.contains('interrupted') || msg.contains('aborted')) {
+      return;
+    }
+    if (_currentTrack == null || _isLoadingTrack) return;
+    if (_queue.length > 1) {
+      await playNext(autoAdvance: true, remainingSkips: min(_queue.length - 1, 3));
+      return;
+    }
+    _errorMessage = 'Erro na reprodução de "${_currentTrack!.title}": $err';
+    notifyListeners();
+  }
+
+  Future<void> _handleTrackCompleted() async {
+    if (_isLoadingTrack || _isAutoAdvancing) return;
+    _isAutoAdvancing = true;
+    try {
+      if (_repeatMode == PlayerRepeatMode.one && _currentTrack != null) {
+        await seek(Duration.zero);
+        await _audioService.resume();
+      } else if (_queue.length > 1 || _repeatMode == PlayerRepeatMode.all) {
+        await playNext(autoAdvance: true);
+      } else {
+        _isPlaying = false;
+        notifyListeners();
+      }
+    } finally {
+      _isAutoAdvancing = false;
     }
   }
 

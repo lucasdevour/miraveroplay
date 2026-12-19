@@ -25,17 +25,21 @@ class AudioPlayerService {
   final AudioPlayer _player;
   final LocalIosAudioProxy _iosProxy = LocalIosAudioProxy();
   final YouTubeEmbedService _youtubeEmbed = YouTubeEmbedService();
+  AudioSession? _audioSession;
 
   String? _activeBlobUrl;
   bool _useYoutubeEmbed = false;
   double _currentVolume = 1.0;
   ActivePlaybackEngine _activeEngine = ActivePlaybackEngine.none;
+  ProcessingState? _lastProcessingState;
+  bool _completionEmittedForCurrentSource = false;
 
   final _positionController = StreamController<Duration>.broadcast();
   final _durationController = StreamController<Duration?>.broadcast();
   final _playingController = StreamController<bool>.broadcast();
   final _completedController = StreamController<void>.broadcast();
   final _volumeController = StreamController<double>.broadcast();
+  final _playbackErrorController = StreamController<Object>.broadcast();
 
   final List<StreamSubscription<dynamic>> _internalSubs = [];
 
@@ -51,20 +55,48 @@ class AudioPlayerService {
   Stream<void> get completedStream => _completedController.stream;
   Stream<double> get volumeStream => _volumeController.stream;
   Stream<int> get youtubeErrorStream => _youtubeEmbed.errorStream;
+  Stream<Object> get playbackErrorStream => _playbackErrorController.stream;
   double get currentVolume => _currentVolume;
 
   Widget? buildYouTubeHostWidget() => _youtubeEmbed.buildHostWidget();
 
   Future<void> init({VoidCallback? onBecomingNoisy}) async {
     final session = await AudioSession.instance;
+    _audioSession = session;
     await session.configure(
       const AudioSessionConfiguration.music().copyWith(
         androidWillPauseWhenDucked: true,
       ),
     );
     if (onBecomingNoisy != null) {
-      session.becomingNoisyEventStream.listen((_) => onBecomingNoisy());
+      _internalSubs.add(
+        session.becomingNoisyEventStream.listen((_) => onBecomingNoisy()),
+      );
     }
+    _internalSubs.add(
+      session.interruptionEventStream.listen((event) {
+        if (event.begin) {
+          switch (event.type) {
+            case AudioInterruptionType.duck:
+              break;
+            case AudioInterruptionType.pause:
+            case AudioInterruptionType.unknown:
+              unawaited(pause());
+              break;
+          }
+        } else {
+          switch (event.type) {
+            case AudioInterruptionType.duck:
+              break;
+            case AudioInterruptionType.pause:
+              unawaited(resume());
+              break;
+            case AudioInterruptionType.unknown:
+              break;
+          }
+        }
+      }),
+    );
     await _player.setVolume(1.0);
 
     _internalSubs.addAll([
@@ -78,11 +110,28 @@ class AudioPlayerService {
         if (!_useYoutubeEmbed) _playingController.add(playing);
       }),
       _player.playerStateStream.listen((state) {
-        if (!_useYoutubeEmbed &&
-            state.processingState == ProcessingState.completed) {
+        if (_useYoutubeEmbed) {
+          _lastProcessingState = state.processingState;
+          return;
+        }
+        final prev = _lastProcessingState;
+        _lastProcessingState = state.processingState;
+        if (state.processingState != ProcessingState.completed) {
+          _completionEmittedForCurrentSource = false;
+        } else if (prev != ProcessingState.completed &&
+            !_completionEmittedForCurrentSource) {
+          _completionEmittedForCurrentSource = true;
           _completedController.add(null);
         }
       }),
+      _player.playbackEventStream.listen(
+        (_) {},
+        onError: (Object e, StackTrace st) {
+          if (!_useYoutubeEmbed) {
+            _playbackErrorController.add(e);
+          }
+        },
+      ),
       _player.volumeStream.listen((vol) {
         if (!_useYoutubeEmbed) {
           _currentVolume = vol;
@@ -115,10 +164,25 @@ class AudioPlayerService {
     }
   }
 
+  Future<void> _activateSessionAndPlay() async {
+    _completionEmittedForCurrentSource = false;
+    try {
+      await _audioSession?.setActive(true);
+    } catch (_) {}
+    unawaited(
+      _player.play().catchError((Object e) {
+        if (!_useYoutubeEmbed) {
+          _playbackErrorController.add(e);
+        }
+      }),
+    );
+  }
+
   Future<void> playLocalTrack(Track track) async {
     await _youtubeEmbed.stop();
     _useYoutubeEmbed = false;
     _activeEngine = ActivePlaybackEngine.offlineNative;
+    _completionEmittedForCurrentSource = false;
     await _player.stop();
     await _player.setVolume(_currentVolume);
 
@@ -134,7 +198,7 @@ class AudioPlayerService {
       }
       _activeBlobUrl = blobUrl;
       await _player.setUrl(blobUrl);
-      unawaited(_player.play());
+      await _activateSessionAndPlay();
       return;
     }
 
@@ -143,7 +207,7 @@ class AudioPlayerService {
       throw Exception('Caminho do arquivo offline não encontrado.');
     }
     await _player.setFilePath(path);
-    unawaited(_player.play());
+    await _activateSessionAndPlay();
   }
 
   /// Reproduz áudio nativo vindo do servidor PC (`site-baixar-musica/stream/<id>.m4a`).
@@ -152,10 +216,11 @@ class AudioPlayerService {
     await _youtubeEmbed.stop();
     _useYoutubeEmbed = false;
     _activeEngine = ActivePlaybackEngine.pcServerNative;
+    _completionEmittedForCurrentSource = false;
     await _player.stop();
     await _player.setVolume(_currentVolume);
     await _player.setUrl(streamUrl.toString());
-    unawaited(_player.play());
+    await _activateSessionAndPlay();
   }
 
   /// Reproduz pelo Player Oficial do YouTube (IFrame API em WKWebView) no iOS/Android.
@@ -174,12 +239,13 @@ class AudioPlayerService {
     _activeEngine = kIsWeb
         ? ActivePlaybackEngine.webProxy
         : ActivePlaybackEngine.pcServerNative;
+    _completionEmittedForCurrentSource = false;
     await _player.stop();
     await _player.setVolume(_currentVolume);
 
     if (kIsWeb) {
       await _player.setUrl(stream.uri.toString());
-      unawaited(_player.play());
+      await _activateSessionAndPlay();
       return;
     }
 
@@ -190,12 +256,12 @@ class AudioPlayerService {
         mimeType: stream.mimeType,
       );
       await _player.setUrl(localProxyUrl.toString());
-      unawaited(_player.play());
+      await _activateSessionAndPlay();
       return;
     }
 
     await _player.setUrl(stream.uri.toString());
-    unawaited(_player.play());
+    await _activateSessionAndPlay();
   }
 
   Future<void> playStreamUri(Uri uri) => playResolvedStream(
@@ -214,7 +280,7 @@ class AudioPlayerService {
     if (_useYoutubeEmbed) {
       await _youtubeEmbed.play();
     } else {
-      unawaited(_player.play());
+      await _activateSessionAndPlay();
     }
   }
 
@@ -245,6 +311,12 @@ class AudioPlayerService {
     for (final sub in _internalSubs) {
       await sub.cancel();
     }
+    await _positionController.close();
+    await _durationController.close();
+    await _playingController.close();
+    await _completedController.close();
+    await _volumeController.close();
+    await _playbackErrorController.close();
     revokeWebAudioBlobUrl(_activeBlobUrl);
     await _youtubeEmbed.dispose();
     await _iosProxy.dispose();
