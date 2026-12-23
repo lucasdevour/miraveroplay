@@ -706,11 +706,11 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                   const SizedBox(height: 14),
                   Expanded(
                     child: ListenableBuilder(
-                      listenable: viewModel,
+                      listenable: widget.viewModel,
                       builder: (context, _) {
-                        final synced = viewModel.currentSyncedLyrics;
+                        final synced = widget.viewModel.currentSyncedLyrics;
                         if (synced.isNotEmpty) {
-                          final activeIdx = viewModel.activeLyricIndex;
+                          final activeIdx = widget.viewModel.activeLyricIndex;
                           return ListView.builder(
                             controller: scrollController,
                             itemCount: synced.length,
@@ -720,7 +720,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                               final isPast = activeIdx >= 0 && i < activeIdx;
                               return InkWell(
                                 borderRadius: BorderRadius.circular(10),
-                                onTap: () => viewModel.seek(line.timestamp),
+                                onTap: () => widget.viewModel.seek(line.timestamp),
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
                                     vertical: 8,
