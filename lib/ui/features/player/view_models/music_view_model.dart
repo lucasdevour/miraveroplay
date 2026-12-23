@@ -227,6 +227,21 @@ class MusicViewModel extends ChangeNotifier {
 
   String? _currentLyrics;
   String? get currentLyrics => _currentLyrics;
+  List<LrcLine> _currentSyncedLyrics = const [];
+  List<LrcLine> get currentSyncedLyrics => _currentSyncedLyrics;
+
+  int get activeLyricIndex {
+    if (_currentSyncedLyrics.isEmpty) return -1;
+    var active = 0;
+    for (var i = 0; i < _currentSyncedLyrics.length; i++) {
+      if (_position >= _currentSyncedLyrics[i].timestamp) {
+        active = i;
+      } else {
+        break;
+      }
+    }
+    return active;
+  }
   bool _isLoadingLyrics = false;
   bool get isLoadingLyrics => _isLoadingLyrics;
 
@@ -308,7 +323,8 @@ class MusicViewModel extends ChangeNotifier {
     if (!kIsWeb &&
         (savedServer == null ||
             savedServer.trim().isEmpty ||
-            savedServer.trim() == 'http://127.0.0.1:8000')) {
+            savedServer.trim() == 'http://127.0.0.1:8000' ||
+            savedServer.trim() == 'http://192.168.0.155:8000')) {
       _downloadServerUrl = DownloadIntegrationService.defaultServerUrl;
       await prefs.setString(_downloadServerKey, _downloadServerUrl);
     } else {
@@ -858,6 +874,7 @@ class MusicViewModel extends ChangeNotifier {
     _duration = track.duration;
     _isLoadingTrack = true;
     _currentLyrics = null;
+    _currentSyncedLyrics = const [];
     _errorMessage = null;
     _embedFallbackAttempted = false;
     notifyListeners();
@@ -1027,6 +1044,7 @@ class MusicViewModel extends ChangeNotifier {
 
     if (track.embeddedLyrics != null && track.embeddedLyrics!.isNotEmpty) {
       _currentLyrics = track.embeddedLyrics;
+      _currentSyncedLyrics = LyricsService.parseLrcLines(track.embeddedLyrics!);
       notifyListeners();
       return;
     }
@@ -1035,12 +1053,17 @@ class MusicViewModel extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final result = await _lyricsService.fetchLyrics(
+      final result = await _lyricsService.fetchLyricsDetailed(
         title: track.title,
         artist: track.artist,
       );
-      _currentLyrics =
-          result ?? 'Letra não encontrada para "${track.title}".';
+      if (result != null) {
+        _currentLyrics = result.plainText;
+        _currentSyncedLyrics = result.syncedLines;
+      } else {
+        _currentLyrics = 'Letra não encontrada para "${track.title}".';
+        _currentSyncedLyrics = const [];
+      }
     } finally {
       _isLoadingLyrics = false;
       notifyListeners();

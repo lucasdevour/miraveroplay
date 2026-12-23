@@ -23,7 +23,7 @@ class DownloadIntegrationService {
   final OnlineMusicService _onlineService;
 
   static String get defaultServerUrl =>
-      kIsWeb ? 'http://127.0.0.1:8000' : 'http://192.168.0.155:8000';
+      kIsWeb ? 'http://127.0.0.1:8000' : 'http://192.168.0.158:8000';
 
   Future<bool> testConnection(String serverUrl) async {
     final base = _normalizeBaseUrl(serverUrl);

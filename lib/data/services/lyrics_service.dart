@@ -62,7 +62,12 @@ class LyricsService {
     required String title,
     required String artist,
   }) async {
-    final cleanTitle = title
+    final cleanArtist = artist
+        .replaceAll(' - Topic', '')
+        .replaceAll('Arquivo Local', '')
+        .trim();
+
+    var cleanTitle = title
         .replaceAll(RegExp(r'\(.*?\)|\[.*?\]'), '')
         .replaceAll(
           RegExp(
@@ -71,13 +76,30 @@ class LyricsService {
           ),
           '',
         )
+        .replaceAll(RegExp(r'\s*\|.*$'), '')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
 
-    final cleanArtist = artist
-        .replaceAll(' - Topic', '')
-        .replaceAll('Arquivo Local', '')
-        .trim();
+    // Remove "- Artista" do final ou "Artista -" do início quando vem do YouTube
+    if (cleanArtist.isNotEmpty) {
+      final escaped = RegExp.escape(cleanArtist);
+      cleanTitle = cleanTitle
+          .replaceAll(
+            RegExp(r'\s*[-–—]\s*' + escaped + r'$', caseSensitive: false),
+            '',
+          )
+          .replaceAll(
+            RegExp(r'^' + escaped + r'\s*[-–—]\s*', caseSensitive: false),
+            '',
+          )
+          .trim();
+    }
+    if (cleanTitle.contains(' - ')) {
+      final parts = cleanTitle.split(' - ');
+      if (parts.first.trim().length >= 2 && parts.last.trim().length >= 2) {
+        cleanTitle = parts.first.trim();
+      }
+    }
 
     final queries = <Map<String, String>>[
       if (cleanArtist.isNotEmpty)

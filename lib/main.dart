@@ -85,7 +85,7 @@ class _MiraveroplayAppState extends State<MiraveroplayApp> {
   }
 }
 
-class _YouTubeEmbedHostOverlay extends StatelessWidget {
+class _YouTubeEmbedHostOverlay extends StatefulWidget {
   const _YouTubeEmbedHostOverlay({
     required this.viewModel,
     required this.hostWidget,
@@ -95,76 +95,147 @@ class _YouTubeEmbedHostOverlay extends StatelessWidget {
   final Widget hostWidget;
 
   @override
+  State<_YouTubeEmbedHostOverlay> createState() =>
+      _YouTubeEmbedHostOverlayState();
+}
+
+class _YouTubeEmbedHostOverlayState extends State<_YouTubeEmbedHostOverlay> {
+  bool _isFullscreen = false;
+
+  @override
   Widget build(BuildContext context) {
+    final viewModel = widget.viewModel;
     final isActive = viewModel.isUsingYouTubeEmbed;
     final showVideo = viewModel.showYouTubeVideo;
+    final size = MediaQuery.sizeOf(context);
     final topPad = MediaQuery.paddingOf(context).top;
     final palette = CyberColors.paletteFor(viewModel.themePreset);
 
-    // Mantém o WKWebView montado dentro da tela com tamanho válido (240x135)
-    // para que o iOS nunca suspenda o áudio do Player Oficial do YouTube.
-    return Positioned(
-      top: topPad + 64,
-      right: 16,
-      child: IgnorePointer(
-        ignoring: !showVideo,
-        child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 180),
-          opacity: showVideo ? 1.0 : (isActive ? 0.01 : 0.0),
-          child: Material(
-            color: Colors.transparent,
-            child: Container(
-              width: 240,
-              height: 135,
-              decoration: BoxDecoration(
-                color: palette.bgDeep,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: palette.primary.withValues(alpha: 0.55),
-                  width: 1.5,
-                ),
-                boxShadow: showVideo
-                    ? [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.65),
-                          blurRadius: 20,
-                          offset: const Offset(0, 8),
-                        ),
-                      ]
-                    : null,
+    final double videoWidth = showVideo
+        ? (_isFullscreen ? size.width : (size.width - 24).clamp(260, 560))
+        : 240;
+    final double videoHeight = showVideo
+        ? (_isFullscreen ? size.height : videoWidth * 9 / 16)
+        : 135;
+
+    final double topPos = showVideo
+        ? (_isFullscreen ? 0 : topPad + 72)
+        : topPad + 64;
+    final double rightPos = showVideo
+        ? (_isFullscreen ? 0 : (size.width - videoWidth) / 2)
+        : 16;
+
+    return Stack(
+      children: [
+        if (showVideo)
+          Positioned.fill(
+            child: GestureDetector(
+              onTap: () {
+                setState(() => _isFullscreen = false);
+                viewModel.setShowYouTubeVideo(false);
+              },
+              child: Container(
+                color: Colors.black.withValues(alpha: _isFullscreen ? 1.0 : 0.72),
               ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12.5),
-                child: Stack(
-                  children: [
-                    Positioned.fill(child: hostWidget),
-                    if (showVideo)
-                      Positioned(
-                        top: 6,
-                        right: 6,
-                        child: GestureDetector(
-                          onTap: () => viewModel.setShowYouTubeVideo(false),
-                          child: Container(
-                            width: 26,
-                            height: 26,
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.72),
-                              shape: BoxShape.circle,
+            ),
+          ),
+        AnimatedPositioned(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          top: topPos,
+          right: rightPos,
+          child: IgnorePointer(
+            ignoring: !showVideo,
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 180),
+              opacity: showVideo ? 1.0 : (isActive ? 0.01 : 0.0),
+              child: Material(
+                color: Colors.transparent,
+                child: Container(
+                  width: videoWidth,
+                  height: videoHeight,
+                  decoration: BoxDecoration(
+                    color: Colors.black,
+                    borderRadius: BorderRadius.circular(_isFullscreen ? 0 : 16),
+                    border: _isFullscreen
+                        ? null
+                        : Border.all(
+                            color: palette.primary.withValues(alpha: 0.45),
+                            width: 1.2,
+                          ),
+                    boxShadow: showVideo && !_isFullscreen
+                        ? [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.75),
+                              blurRadius: 28,
+                              offset: const Offset(0, 12),
                             ),
-                            child: const Icon(
-                              Icons.close_rounded,
-                              size: 16,
-                              color: Colors.white,
+                          ]
+                        : null,
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(_isFullscreen ? 0 : 15),
+                    child: Stack(
+                      children: [
+                        Positioned.fill(child: widget.hostWidget),
+                        if (showVideo)
+                          Positioned(
+                            top: _isFullscreen ? topPad + 12 : 8,
+                            right: 8,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _OverlayActionButton(
+                                  icon: _isFullscreen
+                                      ? Icons.fullscreen_exit_rounded
+                                      : Icons.fullscreen_rounded,
+                                  onTap: () => setState(
+                                    () => _isFullscreen = !_isFullscreen,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                _OverlayActionButton(
+                                  icon: Icons.close_rounded,
+                                  onTap: () {
+                                    setState(() => _isFullscreen = false);
+                                    viewModel.setShowYouTubeVideo(false);
+                                  },
+                                ),
+                              ],
                             ),
                           ),
-                        ),
-                      ),
-                  ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _OverlayActionButton extends StatelessWidget {
+  const _OverlayActionButton({required this.icon, required this.onTap});
+
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.75),
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white24),
+        ),
+        child: Icon(icon, size: 19, color: Colors.white),
       ),
     );
   }

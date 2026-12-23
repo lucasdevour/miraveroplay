@@ -588,6 +588,40 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                 ),
               ),
             )
+          else if (vm.currentSyncedLyrics.isNotEmpty)
+            Builder(
+              builder: (_) {
+                final lines = vm.currentSyncedLyrics;
+                final activeIdx = vm.activeLyricIndex.clamp(0, lines.length - 1);
+                final start = (activeIdx - 1).clamp(0, lines.length - 1);
+                final end = (start + 5).clamp(start + 1, lines.length);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var i = start; i < end; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: AnimatedDefaultTextStyle(
+                          duration: const Duration(milliseconds: 220),
+                          style: TextStyle(
+                            fontSize: i == activeIdx ? 20 : 17,
+                            fontWeight: i == activeIdx
+                                ? FontWeight.w800
+                                : FontWeight.w600,
+                            height: 1.35,
+                            color: i == activeIdx
+                                ? Colors.white
+                                : (i < activeIdx
+                                    ? Colors.white60
+                                    : Colors.white38),
+                          ),
+                          child: Text(lines[i].text),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            )
           else
             Text(
               lyricsText ?? 'Toque para buscar a letra desta música...',
@@ -671,17 +705,61 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                   ),
                   const SizedBox(height: 14),
                   Expanded(
-                    child: SingleChildScrollView(
-                      controller: scrollController,
-                      child: Text(
-                        lyrics,
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          height: 1.6,
-                          color: Colors.white,
-                        ),
-                      ),
+                    child: ListenableBuilder(
+                      listenable: viewModel,
+                      builder: (context, _) {
+                        final synced = viewModel.currentSyncedLyrics;
+                        if (synced.isNotEmpty) {
+                          final activeIdx = viewModel.activeLyricIndex;
+                          return ListView.builder(
+                            controller: scrollController,
+                            itemCount: synced.length,
+                            itemBuilder: (context, i) {
+                              final line = synced[i];
+                              final isActive = i == activeIdx;
+                              final isPast = activeIdx >= 0 && i < activeIdx;
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () => viewModel.seek(line.timestamp),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 8,
+                                    horizontal: 4,
+                                  ),
+                                  child: AnimatedDefaultTextStyle(
+                                    duration: const Duration(milliseconds: 220),
+                                    style: TextStyle(
+                                      fontSize: isActive ? 23 : 19,
+                                      fontWeight: isActive
+                                          ? FontWeight.w800
+                                          : FontWeight.w600,
+                                      height: 1.35,
+                                      color: isActive
+                                          ? Colors.white
+                                          : (isPast
+                                              ? Colors.white70
+                                              : Colors.white38),
+                                    ),
+                                    child: Text(line.text),
+                                  ),
+                                ),
+                              );
+                            },
+                          );
+                        }
+                        return SingleChildScrollView(
+                          controller: scrollController,
+                          child: Text(
+                            lyrics,
+                            style: const TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                              height: 1.6,
+                              color: Colors.white,
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ],
