@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../data/services/audio_player_service.dart';
@@ -10,8 +11,8 @@ import '../../../core/theme/cyber_theme.dart';
 import '../../../core/widgets/cyber_widgets.dart';
 import '../view_models/music_view_model.dart';
 import '../widgets/appearance_sheet.dart';
-import '../widgets/bluetooth_devices_sheet.dart';
 import '../widgets/track_actions_sheet.dart';
+import 'artist_screen.dart';
 
 class NowPlayingScreen extends StatefulWidget {
   const NowPlayingScreen({
@@ -208,13 +209,27 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                                       ),
                                     ),
                                     const SizedBox(height: 3),
-                                    Text(
-                                      track.artist,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 15,
-                                        color: Colors.white70,
+                                    GestureDetector(
+                                      onTap: () {
+                                        Navigator.of(context).push(
+                                          MaterialPageRoute<void>(
+                                            builder: (_) => ArtistScreen(
+                                              viewModel: viewModel,
+                                              artistName: track.artist,
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                      child: Text(
+                                        track.artist,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          color: Colors.white70,
+                                          decoration: TextDecoration.underline,
+                                          decorationColor: Colors.white24,
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -372,58 +387,70 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                           ),
                           const SizedBox(height: 16),
 
-                          // Linha inferior: Bluetooth/Dispositivos à esquerda, Timer/Tema/Fila à direita
+                          // Linha inferior: Vídeo/Timer/Tema/Fila
                           Row(
                             children: [
-                              GestureDetector(
-                                onTap: () => showBluetoothDevicesSheet(
-                                  context,
-                                  viewModel,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.speaker_group_outlined,
-                                      size: 20,
-                                      color: viewModel.selectedAudioOutput !=
-                                              'Este dispositivo'
-                                          ? palette.primary
-                                          : Colors.white70,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      viewModel.selectedAudioOutput ==
-                                              'Este dispositivo'
-                                          ? 'Bluetooth'
-                                          : viewModel.selectedAudioOutput,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                        color: viewModel.selectedAudioOutput !=
-                                                'Este dispositivo'
-                                            ? palette.primary
-                                            : Colors.white70,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
                               const Spacer(),
                               if (viewModel.isUsingYouTubeEmbed)
-                                IconButton(
-                                  tooltip: viewModel.showYouTubeVideo
-                                      ? 'Ocultar vídeo'
-                                      : 'Ver vídeo do YouTube',
-                                  onPressed: viewModel.toggleYouTubeVideo,
-                                  icon: Icon(
-                                    Icons.ondemand_video_rounded,
-                                    size: 21,
-                                    color: viewModel.showYouTubeVideo
-                                        ? palette.primary
-                                        : Colors.white70,
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(20),
+                                    onTap: viewModel.toggleYouTubeVideo,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(
+                                          alpha: viewModel.showYouTubeVideo
+                                              ? 0.22
+                                              : 0.1,
+                                        ),
+                                        borderRadius: BorderRadius.circular(20),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            viewModel.showYouTubeVideo
+                                                ? Icons.music_note_rounded
+                                                : Icons.ondemand_video_rounded,
+                                            size: 16,
+                                            color: viewModel.showYouTubeVideo
+                                                ? palette.primary
+                                                : Colors.white,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            viewModel.showYouTubeVideo
+                                                ? 'Áudio'
+                                                : 'Vídeo',
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 ),
+                              IconButton(
+                                tooltip: 'Compartilhar',
+                                onPressed: () => _showShareCardSheet(
+                                  context,
+                                  track,
+                                  palette,
+                                ),
+                                icon: const Icon(
+                                  Icons.ios_share_rounded,
+                                  size: 20,
+                                  color: Colors.white70,
+                                ),
+                              ),
                               if (!track.isOffline)
                                 viewModel.isDownloading(track.id)
                                     ? Padding(
@@ -924,6 +951,139 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                 ),
               const SizedBox(height: 12),
             ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _showShareCardSheet(
+    BuildContext context,
+    Track track,
+    AppThemePalette palette,
+  ) async {
+    final shareLink = track.spotifyUrl ??
+        (track.youtubeId != null
+            ? 'https://www.youtube.com/watch?v=${track.youtubeId}'
+            : null);
+    final shareText = shareLink != null
+        ? '${track.title} — ${track.artist}\n$shareLink'
+        : '${track.title} — ${track.artist} (via Miraveroplay)';
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: palette.bgSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color.lerp(palette.bgCard, palette.primary, 0.35)!,
+                        palette.bgDeep,
+                      ],
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      CyberArtwork(track: track, size: 72, borderRadius: 10),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              track.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              track.artist,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: Colors.white70,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            const Text(
+                              'MIRAVEROPLAY',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.4,
+                                color: Colors.white54,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: palette.primary,
+                      foregroundColor: Colors.black,
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                    ),
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: shareText));
+                      if (sheetContext.mounted) {
+                        Navigator.of(sheetContext).pop();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Link/dados da música copiados!',
+                            ),
+                          ),
+                        );
+                      }
+                    },
+                    icon: const Icon(Icons.copy_rounded, size: 19),
+                    label: Text(
+                      shareLink != null ? 'Copiar link' : 'Copiar informações',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },

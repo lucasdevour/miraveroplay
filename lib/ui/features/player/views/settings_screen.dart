@@ -4,7 +4,6 @@ import '../../../../domain/models/track.dart';
 import '../../../core/theme/cyber_theme.dart';
 import '../view_models/music_view_model.dart';
 import '../widgets/appearance_sheet.dart';
-import '../widgets/bluetooth_devices_sheet.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.viewModel});
@@ -117,63 +116,6 @@ class SettingsScreen extends StatelessWidget {
                         onChanged: (val) => viewModel.setMode(
                           val ? PlaybackMode.offline : PlaybackMode.online,
                         ),
-                      ),
-                    ],
-                  ),
-
-                  const _SettingsHeader('BLUETOOTH & DISPOSITIVOS'),
-                  _SettingsCard(
-                    color: palette.bgSurface,
-                    children: [
-                      ListTile(
-                        leading: Icon(
-                          Icons.bluetooth_audio_rounded,
-                          color: palette.primary,
-                        ),
-                        title: const Text(
-                          'Conectar a um dispositivo',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: CyberColors.textPrimary,
-                          ),
-                        ),
-                        subtitle: Text(
-                          viewModel.selectedAudioOutput,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: palette.primary,
-                          ),
-                        ),
-                        trailing: const Icon(
-                          Icons.chevron_right_rounded,
-                          color: CyberColors.textSecondary,
-                        ),
-                        onTap: () =>
-                            showBluetoothDevicesSheet(context, viewModel),
-                      ),
-                      const Divider(height: 1, color: Colors.white10),
-                      SwitchListTile(
-                        activeThumbColor: palette.primary,
-                        secondary: const Icon(
-                          Icons.headset_off_rounded,
-                          color: CyberColors.textSecondary,
-                        ),
-                        title: const Text(
-                          'Pausar ao desconectar fone',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: CyberColors.textPrimary,
-                          ),
-                        ),
-                        subtitle: const Text(
-                          'Pausa a música se o Bluetooth desconectar',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: CyberColors.textSecondary,
-                          ),
-                        ),
-                        value: viewModel.pauseOnBluetoothDisconnect,
-                        onChanged: viewModel.setPauseOnBluetoothDisconnect,
                       ),
                     ],
                   ),

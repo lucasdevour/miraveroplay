@@ -4,7 +4,6 @@ import '../../../../domain/models/track.dart';
 import '../../../core/theme/cyber_theme.dart';
 import '../../../core/widgets/cyber_widgets.dart';
 import '../view_models/music_view_model.dart';
-import '../widgets/bluetooth_devices_sheet.dart';
 import '../widgets/track_actions_sheet.dart';
 import 'library_tab.dart';
 import 'now_playing_screen.dart';
@@ -656,37 +655,84 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         Expanded(
           child: vm.onlineResults.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(28),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
+              ? ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
+                  children: [
+                    const Text(
+                      'Navegar por categorias',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      isSpotify
+                          ? 'Toque em um estilo ou cole um link do Spotify acima.'
+                          : 'Toque em um estilo para descobrir músicas no YouTube.',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.white60,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    GridView.count(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 10,
+                      mainAxisSpacing: 10,
+                      childAspectRatio: 1.95,
                       children: [
-                        Icon(
-                          Icons.search_rounded,
-                          size: 48,
-                          color: palette.primary,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          isSpotify
-                              ? 'Buscar ou colar link do Spotify'
-                              : 'Busque qualquer música no YouTube',
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
+                        for (final cat in const <(String, String, Color)>[
+                          ('Pop', 'pop hits 2026', Color(0xFFEC4899)),
+                          ('Treino', 'workout music gym hits', Color(0xFFEF4444)),
+                          ('Foco & Lo-Fi', 'lofi hip hop study beats', Color(0xFF6366F1)),
+                          ('Eletrônica', 'electronic dance music hits', Color(0xFF06B6D4)),
+                          ('Rock', 'classic rock hits', Color(0xFF8B5CF6)),
+                          ('Chill', 'chill vibes acoustic', Color(0xFF10B981)),
+                          ('Indie', 'indie alternative hits', Color(0xFFF59E0B)),
+                          ('Sertanejo', 'sertanejo mais tocadas', Color(0xFFF97316)),
+                          ('Funk', 'funk brasil hits', Color(0xFF3B82F6)),
+                          ('MPB & Brasil', 'mpb melhores musicas', Color(0xFF14B8A6)),
+                        ])
+                          GestureDetector(
+                            onTap: () {
+                              _onlineSearchController.text = cat.$1;
+                              vm.searchOnline(cat.$2);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(12),
+                                gradient: LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [
+                                    cat.$3,
+                                    Color.lerp(cat.$3, palette.bgDeep, 0.55)!,
+                                  ],
+                                ),
+                              ),
+                              child: Align(
+                                alignment: Alignment.topLeft,
+                                child: Text(
+                                  cat.$1,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.2,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 6),
-                        const Text(
-                          'Ouça em streaming sem baixar, salve em "Ouvir Depois" ou adicione nas suas playlists.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.white60, fontSize: 13),
-                        ),
                       ],
                     ),
-                  ),
+                  ],
                 )
               : ListView.builder(
                   padding: const EdgeInsets.only(bottom: 16),
@@ -762,17 +808,6 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                             ),
                           ],
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Bluetooth / Dispositivos',
-                        onPressed: () => showBluetoothDevicesSheet(context, vm),
-                        icon: Icon(
-                          Icons.speaker_group_outlined,
-                          size: 21,
-                          color: vm.selectedAudioOutput != 'Este dispositivo'
-                              ? palette.primary
-                              : Colors.white70,
                         ),
                       ),
                       IconButton(
