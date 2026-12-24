@@ -48,39 +48,55 @@ class MiraveroplayApp extends StatefulWidget {
 
 class _MiraveroplayAppState extends State<MiraveroplayApp> {
   Widget? _youtubeHostWidget;
+  late AppThemePreset _lastThemePreset;
+  late ThemeData _cachedTheme;
 
   @override
   void initState() {
     super.initState();
     _youtubeHostWidget = widget.viewModel.buildYouTubeHostWidget();
+    _lastThemePreset = widget.viewModel.themePreset;
+    _cachedTheme = CyberTheme.buildTheme(_lastThemePreset);
+    widget.viewModel.addListener(_onThemeCheck);
+  }
+
+  void _onThemeCheck() {
+    final next = widget.viewModel.themePreset;
+    if (next != _lastThemePreset) {
+      setState(() {
+        _lastThemePreset = next;
+        _cachedTheme = CyberTheme.buildTheme(next);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.viewModel.removeListener(_onThemeCheck);
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final viewModel = widget.viewModel;
-    return ListenableBuilder(
-      listenable: viewModel,
-      builder: (context, _) {
-        return MaterialApp(
-          title: 'Miraveroplay',
-          debugShowCheckedModeBanner: false,
-          theme: CyberTheme.buildTheme(viewModel.themePreset),
-          builder: (context, child) {
-            final host = _youtubeHostWidget;
-            if (host == null) return child ?? const SizedBox.shrink();
-            return Stack(
-              children: [
-                ?child,
-                _YouTubeEmbedHostOverlay(
-                  viewModel: viewModel,
-                  hostWidget: host,
-                ),
-              ],
-            );
-          },
-          home: _StartupGate(viewModel: viewModel),
+    return MaterialApp(
+      title: 'Miraveroplay',
+      debugShowCheckedModeBanner: false,
+      theme: _cachedTheme,
+      builder: (context, child) {
+        final host = _youtubeHostWidget;
+        if (host == null) return child ?? const SizedBox.shrink();
+        return Stack(
+          children: [
+            ?child,
+            _YouTubeEmbedHostOverlay(
+              viewModel: viewModel,
+              hostWidget: host,
+            ),
+          ],
         );
       },
+      home: _StartupGate(viewModel: viewModel),
     );
   }
 }
@@ -101,15 +117,48 @@ class _YouTubeEmbedHostOverlay extends StatefulWidget {
 
 class _YouTubeEmbedHostOverlayState extends State<_YouTubeEmbedHostOverlay> {
   bool _isFullscreen = false;
+  late bool _lastActive;
+  late bool _lastShowVideo;
+  late AppThemePreset _lastTheme;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastActive = widget.viewModel.isUsingYouTubeEmbed;
+    _lastShowVideo = widget.viewModel.showYouTubeVideo;
+    _lastTheme = widget.viewModel.themePreset;
+    widget.viewModel.addListener(_onOverlayStateChanged);
+  }
+
+  void _onOverlayStateChanged() {
+    final vm = widget.viewModel;
+    final active = vm.isUsingYouTubeEmbed;
+    final show = vm.showYouTubeVideo;
+    final theme = vm.themePreset;
+    if (active != _lastActive || show != _lastShowVideo || theme != _lastTheme) {
+      setState(() {
+        _lastActive = active;
+        _lastShowVideo = show;
+        _lastTheme = theme;
+        if (!show) _isFullscreen = false;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.viewModel.removeListener(_onOverlayStateChanged);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final viewModel = widget.viewModel;
-    final isActive = viewModel.isUsingYouTubeEmbed;
-    final showVideo = viewModel.showYouTubeVideo;
+    final isActive = _lastActive;
+    final showVideo = _lastShowVideo;
     final size = MediaQuery.sizeOf(context);
     final topPad = MediaQuery.paddingOf(context).top;
-    final palette = CyberColors.paletteFor(viewModel.themePreset);
+    final palette = CyberColors.paletteFor(_lastTheme);
 
     final double videoWidth = showVideo
         ? (_isFullscreen ? size.width : (size.width - 24).clamp(260, 560))
