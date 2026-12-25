@@ -391,7 +391,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                           Row(
                             children: [
                               const Spacer(),
-                              if (viewModel.isUsingYouTubeEmbed)
+                              if (track.youtubeId != null &&
+                                  track.youtubeId!.isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(right: 6),
                                   child: InkWell(
@@ -595,30 +596,45 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                 final activeIdx = vm.activeLyricIndex.clamp(0, lines.length - 1);
                 final start = (activeIdx - 1).clamp(0, lines.length - 1);
                 final end = (start + 5).clamp(start + 1, lines.length);
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (var i = start; i < end; i++)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: AnimatedDefaultTextStyle(
-                          duration: const Duration(milliseconds: 220),
-                          style: TextStyle(
-                            fontSize: i == activeIdx ? 20 : 17,
-                            fontWeight: i == activeIdx
-                                ? FontWeight.w800
-                                : FontWeight.w600,
-                            height: 1.35,
-                            color: i == activeIdx
-                                ? Colors.white
-                                : (i < activeIdx
-                                    ? Colors.white60
-                                    : Colors.white38),
+                return AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 320),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, animation) {
+                    final slide = Tween<Offset>(
+                      begin: const Offset(0, 0.14),
+                      end: Offset.zero,
+                    ).animate(animation);
+                    return FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(position: slide, child: child),
+                    );
+                  },
+                  child: Column(
+                    key: ValueKey<int>(activeIdx),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (var i = start; i < end; i++)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(
+                            lines[i].text,
+                            style: TextStyle(
+                              fontSize: i == activeIdx ? 20 : 17,
+                              fontWeight: i == activeIdx
+                                  ? FontWeight.w800
+                                  : FontWeight.w600,
+                              height: 1.35,
+                              color: i == activeIdx
+                                  ? Colors.white
+                                  : (i < activeIdx
+                                      ? Colors.white60
+                                      : Colors.white38),
+                            ),
                           ),
-                          child: Text(lines[i].text),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 );
               },
             )

@@ -256,10 +256,39 @@ class MusicViewModel extends ChangeNotifier {
 
   Widget? buildYouTubeHostWidget() => _audioService.buildYouTubeHostWidget();
 
-  void toggleYouTubeVideo() {
-    if (!isUsingYouTubeEmbed) return;
-    _showYouTubeVideo = !_showYouTubeVideo;
-    notifyListeners();
+  Future<void> toggleYouTubeVideo() async {
+    final track = _currentTrack;
+    if (track == null || track.youtubeId == null || track.youtubeId!.isEmpty) {
+      return;
+    }
+
+    if (isUsingYouTubeEmbed) {
+      _showYouTubeVideo = !_showYouTubeVideo;
+      notifyListeners();
+      return;
+    }
+
+    // Estava tocando via Servidor PC / áudio nativo -> troca suavemente para o vídeo YouTube no mesmo segundo!
+    final resumeAt = _position;
+    if (_audioService.isYouTubeEmbedSupported) {
+      await _audioService.pause();
+      _isLoadingTrack = true;
+      _showYouTubeVideo = true;
+      notifyListeners();
+      try {
+        await _audioService.playYouTubeEmbed(track.youtubeId!);
+        if (resumeAt > const Duration(seconds: 2)) {
+          await Future<void>.delayed(const Duration(milliseconds: 600));
+          await _audioService.seek(resumeAt);
+        }
+      } catch (e) {
+        _showYouTubeVideo = false;
+        _errorMessage = 'Não foi possível abrir o modo vídeo agora: $e';
+      } finally {
+        _isLoadingTrack = false;
+        notifyListeners();
+      }
+    }
   }
 
   void setShowYouTubeVideo(bool value) {
@@ -1057,6 +1086,8 @@ class MusicViewModel extends ChangeNotifier {
         title: track.title,
         artist: track.artist,
       );
+      // Ignora resposta atrasada caso o usuário já tenha trocado de música
+      if (_currentTrack?.id != track.id) return;
       if (result != null) {
         _currentLyrics = result.plainText;
         _currentSyncedLyrics = result.syncedLines;
@@ -1065,8 +1096,10 @@ class MusicViewModel extends ChangeNotifier {
         _currentSyncedLyrics = const [];
       }
     } finally {
-      _isLoadingLyrics = false;
-      notifyListeners();
+      if (_currentTrack?.id == track.id) {
+        _isLoadingLyrics = false;
+        notifyListeners();
+      }
     }
   }
 

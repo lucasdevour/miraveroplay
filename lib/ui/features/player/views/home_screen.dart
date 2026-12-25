@@ -580,75 +580,47 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildOnlineSearchView(MusicViewModel vm, AppThemePalette palette) {
-    final isSpotify = vm.onlineProvider == OnlineProvider.spotify;
-
     return Column(
       key: const ValueKey('online_search_view'),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-          child: Column(
+          child: Row(
             children: [
-              Row(
-                children: [
-                  _SpotifyPill(
-                    label: 'YouTube',
-                    selected: !isSpotify,
-                    activeColor: palette.primary,
-                    surfaceColor: palette.bgCard,
-                    onTap: () => vm.setOnlineProvider(OnlineProvider.youtube),
-                  ),
-                  const SizedBox(width: 8),
-                  _SpotifyPill(
-                    label: 'Spotify Link / Busca',
-                    selected: isSpotify,
-                    activeColor: palette.primary,
-                    surfaceColor: palette.bgCard,
-                    onTap: () => vm.setOnlineProvider(OnlineProvider.spotify),
-                  ),
-                ],
+              Expanded(
+                child: _SpotifySearchInput(
+                  controller: _onlineSearchController,
+                  hintText: 'O que você quer ouvir?',
+                  bgColor: Colors.white,
+                  lightBackground: true,
+                  onSubmitted: vm.searchOnline,
+                ),
               ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: _SpotifySearchInput(
-                      controller: _onlineSearchController,
-                      hintText: isSpotify
-                          ? 'Cole link do Spotify ou digite a música...'
-                          : 'O que você quer ouvir?',
-                      bgColor: Colors.white,
-                      lightBackground: true,
-                      onSubmitted: vm.searchOnline,
-                    ),
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: vm.isSearching
+                    ? null
+                    : () => vm.searchOnline(_onlineSearchController.text),
+                child: Container(
+                  height: 46,
+                  width: 46,
+                  decoration: BoxDecoration(
+                    color: palette.primary,
+                    borderRadius: BorderRadius.circular(10),
                   ),
-                  const SizedBox(width: 8),
-                  GestureDetector(
-                    onTap: vm.isSearching
-                        ? null
-                        : () => vm.searchOnline(_onlineSearchController.text),
-                    child: Container(
-                      height: 46,
-                      width: 46,
-                      decoration: BoxDecoration(
-                        color: palette.primary,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: vm.isSearching
-                          ? const Padding(
-                              padding: EdgeInsets.all(13),
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.black,
-                              ),
-                            )
-                          : const Icon(
-                              Icons.search_rounded,
-                              color: Colors.black,
-                            ),
-                    ),
-                  ),
-                ],
+                  child: vm.isSearching
+                      ? const Padding(
+                          padding: EdgeInsets.all(13),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.black,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.search_rounded,
+                          color: Colors.black,
+                        ),
+                ),
               ),
             ],
           ),
@@ -668,11 +640,9 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      isSpotify
-                          ? 'Toque em um estilo ou cole um link do Spotify acima.'
-                          : 'Toque em um estilo para descobrir músicas no YouTube.',
-                      style: const TextStyle(
+                    const Text(
+                      'Toque em um estilo para descobrir músicas no YouTube.',
+                      style: TextStyle(
                         fontSize: 12,
                         color: Colors.white60,
                       ),
