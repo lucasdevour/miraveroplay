@@ -1,0 +1,43 @@
+{
+  "name": "Miraveroplay",
+  "subtitle": "Fonte oficial do app Miraveroplay",
+  "description": "Baixe e mantenha o Miraveroplay sempre atualizado direto pelo AltStore Classic.",
+  "iconURL": "https://raw.githubusercontent.com/lucasdevour/miraveroplay/main/assets/images/miraveroplay_icon.png",
+  "tintColor": "#FF2D78",
+  "nsfw": false,
+  "featuredApps": [
+    "com.neonpulse.neonPulse"
+  ],
+  "apps": [
+    {
+      "name": "Miraveroplay",
+      "bundleIdentifier": "com.neonpulse.neonPulse",
+      "developerName": "Miravero",
+      "subtitle": "Player híbrido offline e streaming com letras sincronizadas.",
+      "localizedDescription": "O Miraveroplay é um player de música híbrido (Offline + Streaming + Vídeo) com biblioteca organizada, playlists, letras sincronizadas (.lrc) e acesso protegido por chave.",
+      "iconURL": "https://raw.githubusercontent.com/lucasdevour/miraveroplay/main/assets/images/miraveroplay_icon.png",
+      "tintColor": "#FF2D78",
+      "category": "entertainment",
+      "versions": [
+        {
+          "version": "1.0.0",
+          "buildVersion": "1",
+          "date": "2026-12-29",
+          "localizedDescription": "Versão inicial para AltStore Classic com autenticação por chave e trava por aparelho.",
+          "downloadURL": "https://github.com/lucasdevour/miraveroplay/releases/download/v1.0.0/Miraveroplay.ipa",
+          "size": 0,
+          "minOSVersion": "13.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSBluetoothAlwaysUsageDescription": "O Miraveroplay usa Bluetooth para conectar e controlar a reprodução em fones de ouvido, caixas de som e som automotivo.",
+          "NSBluetoothPeripheralUsageDescription": "O Miraveroplay usa Bluetooth para transmitir áudio para seus dispositivos.",
+          "NSLocalNetworkUsageDescription": "O Miraveroplay acessa a rede Wi-Fi local para conectar ao seu servidor PC (site-baixar-musica) para streaming nativo e downloads MP3."
+        }
+      }
+    }
+  ],
+  "news": []
+}
